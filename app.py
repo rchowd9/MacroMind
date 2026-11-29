@@ -134,6 +134,7 @@ try:
     week_start = selected_date - timedelta(days=6)
     weekly_meals = api.list_meals_between(week_start, selected_date)
     meal_templates = api.list_meal_templates()
+    recipes = api.list_recipes()
     weekly_goal = api.get_weekly_calorie_goal(week_start)
 except APIError as error:
     st.error(f"Could not load MacroMind data: {error}")
@@ -213,8 +214,15 @@ fiber_col.metric("Fiber", f"{fiber:.1f} g")
 sugar_col.metric("Sugar", f"{sugar:.1f} g")
 sodium_col.metric("Sodium", f"{sodium_mg:,.0f} mg")
 
-log_tab, foods_tab, meals_tab, templates_tab, insights_tab = st.tabs(
-    ["Log food", "Food library", "Today's meals", "Meal templates", "Weekly insights"]
+log_tab, foods_tab, meals_tab, templates_tab, recipes_tab, insights_tab = st.tabs(
+    [
+        "Log food",
+        "Food library",
+        "Today's meals",
+        "Meal templates",
+        "Recipes",
+        "Weekly insights",
+    ]
 )
 
 with log_tab:
