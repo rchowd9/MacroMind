@@ -112,6 +112,9 @@ class MealTemplateItem(models.Model):
         validators=[MinValueValidator(0.01)],
     )
 
+    class Meta:
+        ordering = ["id"]
+
 
 class Recipe(models.Model):
     profile = models.ForeignKey(UserProfile, on_delete=models.CASCADE, related_name="recipes")
@@ -141,9 +144,6 @@ class RecipeIngredient(models.Model):
         decimal_places=2,
         validators=[MinValueValidator(0.01)],
     )
-
-    class Meta:
-        ordering = ["id"]
 
     class Meta:
         ordering = ["id"]

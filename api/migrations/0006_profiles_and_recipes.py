@@ -3,7 +3,7 @@ import django.db.models.deletion
 from django.db import migrations, models
 
 
-def assign_existing_data_to_default_profile(apps, schema_editor):
+def assign_existing_data_to_default_profile(apps, _schema_editor):
     UserProfile = apps.get_model("api", "UserProfile")
     Food = apps.get_model("api", "Food")
     Goal = apps.get_model("api", "Goal")
@@ -34,6 +34,10 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
+        migrations.AlterModelOptions(
+            name="userprofile",
+            options={"ordering": ["name"]},
+        ),
         migrations.AddField(
             model_name="userprofile",
             name="name",
