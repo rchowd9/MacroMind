@@ -217,6 +217,30 @@ def goal(request: HttpRequest) -> JsonResponse:
     return JsonResponse(goal_data(current_goal))
 
 
+@api_endpoint(profile_scoped=False)
+def profiles(request: HttpRequest) -> JsonResponse:
+    if request.method == "GET":
+        return JsonResponse(
+            [profile_data(item) for item in UserProfile.objects.all()],
+            safe=False,
+        )
+    if request.method != "POST":
+        return JsonResponse({"error": "Method not allowed."}, status=405)
+    try:
+        data = parse_body(request)
+        name = data.get("name")
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError("name is required.")
+        with transaction.atomic():
+            new_profile = UserProfile.objects.create(name=name.strip())
+            Goal.objects.create(profile=new_profile)
+    except ValueError as error:
+        return JsonResponse({"error": str(error)}, status=400)
+    except IntegrityError:
+        return JsonResponse({"error": "A profile with that name already exists."}, status=400)
+    return JsonResponse(profile_data(new_profile), status=201)
+
+
 @api_endpoint
 def profile(request: HttpRequest) -> JsonResponse:
     current_profile = request_profile(request)
@@ -383,9 +407,12 @@ def weekly_calorie_goal(request: HttpRequest) -> JsonResponse:
     week_start -= timedelta(days=week_start.weekday())
 
     if request.method == "GET":
-        weekly_goal = WeeklyCalorieGoal.objects.filter(week_start=week_start).first()
+        weekly_goal = WeeklyCalorieGoal.objects.filter(
+            profile=request_profile(request),
+            week_start=week_start,
+        ).first()
         if weekly_goal is None:
-            daily_goal, _ = Goal.objects.get_or_create(pk=1)
+            daily_goal, _ = Goal.objects.get_or_create(profile=request_profile(request))
             return JsonResponse(
                 {
                     "week_start": week_start.isoformat(),
@@ -402,6 +429,7 @@ def weekly_calorie_goal(request: HttpRequest) -> JsonResponse:
         return JsonResponse({"error": "Method not allowed."}, status=405)
 
     weekly_goal, _ = WeeklyCalorieGoal.objects.update_or_create(
+        profile=request_profile(request),
         week_start=week_start,
         defaults={"calorie_goal": int(calorie_goal)},
     )
@@ -457,9 +485,13 @@ def meal_template_data(template: MealTemplate) -> dict[str, Any]:
 
 @api_endpoint
 def meal_templates(request: HttpRequest) -> JsonResponse:
+    profile = request_profile(request)
     if request.method == "GET":
         return JsonResponse(
-            [meal_template_data(template) for template in MealTemplate.objects.all()],
+            [
+                meal_template_data(template)
+                for template in MealTemplate.objects.filter(profile=profile)
+            ],
             safe=False,
         )
     if request.method != "POST":
@@ -474,11 +506,14 @@ def meal_templates(request: HttpRequest) -> JsonResponse:
             raise ValueError("At least one template item is required.")
 
         with transaction.atomic():
-            template = MealTemplate.objects.create(name=name.strip())
+            template = MealTemplate.objects.create(profile=profile, name=name.strip())
             for item in items:
                 if not isinstance(item, dict):
                     raise ValueError("Each template item must be an object.")
-                food = Food.objects.get(pk=int(item["food_id"]))
+                food = Food.objects.get(
+                    pk=int(item["food_id"]),
+                    profile=profile,
+                )
                 quantity = decimal_value(item, "quantity_grams", minimum=Decimal("0.01"))
                 MealTemplateItem.objects.create(
                     template=template,
@@ -486,16 +521,13 @@ def meal_templates(request: HttpRequest) -> JsonResponse:
                     quantity_grams=quantity,
                 )
     except Food.DoesNotExist:
-        if "template" in locals():
-            template.delete()
         return JsonResponse({"error": "A template item references an unknown food."}, status=400)
     except IntegrityError:
-        if "template" in locals():
-            template.delete()
-        return JsonResponse({"error": "A meal template with that name already exists."}, status=400)
+        return JsonResponse(
+            {"error": "A meal template with that name already exists in this profile."},
+            status=400,
+        )
     except (KeyError, TypeError, ValueError) as error:
-        if "template" in locals():
-            template.delete()
         message = str(error) if str(error) else "Provide valid template items."
         return JsonResponse({"error": message}, status=400)
     return JsonResponse(meal_template_data(template), status=201)
@@ -506,7 +538,10 @@ def meal_template_detail(request: HttpRequest, template_id: int) -> JsonResponse
     if request.method != "DELETE":
         return JsonResponse({"error": "Method not allowed."}, status=405)
     try:
-        template = MealTemplate.objects.get(pk=template_id)
+        template = MealTemplate.objects.get(
+            pk=template_id,
+            profile=request_profile(request),
+        )
     except MealTemplate.DoesNotExist:
         return JsonResponse({"error": "Meal template not found."}, status=404)
     template.delete()
