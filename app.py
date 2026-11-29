@@ -28,6 +28,52 @@ api = MacroMindAPI(
 )
 
 try:
+    profiles = api.list_profiles()
+except APIError as error:
+    st.error(f"Could not load MacroMind profiles: {error}")
+    st.info(
+        "Start the Django backend with `python manage.py runserver` and configure "
+        "`MACROMIND_API_URL` and `MACROMIND_API_TOKEN`."
+    )
+    st.stop()
+
+if not profiles:
+    st.error("No profiles are available.")
+    st.stop()
+
+profile_ids = [profile["id"] for profile in profiles]
+profile_names = {profile["id"]: profile["name"] for profile in profiles}
+if st.session_state.get("active_profile_id") not in profile_ids:
+    st.session_state["active_profile_id"] = profile_ids[0]
+
+with st.sidebar:
+    st.header("Profiles")
+    selected_profile_id = st.selectbox(
+        "Active profile",
+        profile_ids,
+        format_func=lambda profile_id: profile_names[profile_id],
+        key="active_profile_id",
+    )
+    with st.form("create_profile_form", clear_on_submit=True):
+        new_profile_name = st.text_input("New profile name")
+        create_profile = st.form_submit_button("Add profile", use_container_width=True)
+    if create_profile:
+        try:
+            new_profile = api.create_profile(new_profile_name)
+            st.session_state["active_profile_id"] = new_profile["id"]
+            st.rerun()
+        except APIError as error:
+            st.error(f"Could not create profile: {error}")
+
+if st.session_state.get("loaded_profile_id") != selected_profile_id:
+    for key in list(st.session_state.keys()):
+        if key not in {"active_profile_id", "loaded_profile_id"}:
+            del st.session_state[key]
+    st.session_state["loaded_profile_id"] = selected_profile_id
+
+api.profile_id = selected_profile_id
+
+try:
     goal = api.get_goal()
     profile = api.get_profile()
 except APIError as error:
