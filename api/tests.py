@@ -95,15 +95,14 @@ class MacroMindAPITests(TestCase):
             2000,
         )
         self.assertEqual(
-            self.client.get("/api/profile/").json()["weight_kg"],
-            None,
+            self.client.get("/api/profile/").json()["weight_kg"], None
         )
         self.assertEqual(
             self.client.get(f"/api/profile/?profile_id={family_id}").json()["weight_kg"],
             None,
         )
         response = self.client.post(
-            "/api/meals/?profile_id={}".format(family_id),
+            f"/api/meals/?profile_id={family_id}",
             data=json.dumps(
                 {
                     "food_id": self.food.id,
