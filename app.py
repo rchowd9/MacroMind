@@ -522,6 +522,150 @@ with templates_tab:
     else:
         st.info("No meal templates saved yet.")
 
+with recipes_tab:
+    st.subheader("Recipe library")
+    st.caption(
+        "Build recipes from foods in this profile. Nutrition is calculated from "
+        "the ingredient quantities and divided by the recipe's serving count."
+    )
+    if "recipe_draft" not in st.session_state:
+        st.session_state.recipe_draft = []
+
+    if foods:
+        food_options = {food["name"]: food for food in foods}
+        draft_col, quantity_col = st.columns([3, 1])
+        draft_food_name = draft_col.selectbox(
+            "Food for recipe",
+            list(food_options),
+            key="recipe_draft_food",
+        )
+        draft_quantity = quantity_col.number_input(
+            "Ingredient amount (g)",
+            min_value=1.0,
+            max_value=5000.0,
+            value=100.0,
+            step=10.0,
+            key="recipe_draft_quantity",
+        )
+        if st.button("Add ingredient", key="add_recipe_ingredient"):
+            st.session_state.recipe_draft.append(
+                {
+                    "food_id": food_options[draft_food_name]["id"],
+                    "quantity_grams": draft_quantity,
+                    "name": draft_food_name,
+                }
+            )
+            st.rerun()
+    else:
+        st.info("Add foods to this profile's food library before creating a recipe.")
+
+    if st.session_state.recipe_draft:
+        st.caption("Recipe ingredients")
+        for index, item in enumerate(st.session_state.recipe_draft):
+            ingredient_col, remove_col = st.columns([4, 1])
+            ingredient_col.markdown(
+                f"{item['name']} — {item['quantity_grams']:g} g"
+            )
+            if remove_col.button("Remove", key=f"remove_recipe_draft_{index}"):
+                st.session_state.recipe_draft.pop(index)
+                st.rerun()
+
+        with st.form("create_recipe_form", clear_on_submit=True):
+            recipe_name = st.text_input("Recipe name")
+            recipe_servings = st.number_input(
+                "Number of servings",
+                min_value=1,
+                max_value=32767,
+                value=1,
+                step=1,
+            )
+            recipe_instructions = st.text_area("Instructions (optional)")
+            save_recipe = st.form_submit_button("Save recipe", type="primary")
+        if save_recipe:
+            if not recipe_name.strip():
+                st.error("Enter a recipe name.")
+            else:
+                try:
+                    api.create_recipe(
+                        {
+                            "name": recipe_name,
+                            "servings": recipe_servings,
+                            "instructions": recipe_instructions,
+                            "ingredients": [
+                                {
+                                    "food_id": item["food_id"],
+                                    "quantity_grams": item["quantity_grams"],
+                                }
+                                for item in st.session_state.recipe_draft
+                            ],
+                        }
+                    )
+                    st.session_state.recipe_draft = []
+                    st.success(f"Saved recipe {recipe_name}.")
+                    st.rerun()
+                except APIError as error:
+                    st.error(f"Could not save recipe: {error}")
+    else:
+        st.caption("Add at least one ingredient to create a recipe.")
+
+    if recipes:
+        st.divider()
+        for recipe in recipes:
+            with st.container(border=True):
+                recipe_col, servings_col, log_col, delete_col = st.columns(
+                    [3, 1, 1, 1]
+                )
+                recipe_col.markdown(f"**{recipe['name']}**")
+                recipe_col.caption(
+                    f"{len(recipe['ingredients'])} ingredients · "
+                    f"{recipe['servings']} servings per recipe"
+                )
+                recipe_col.caption(
+                    f"Per serving: {recipe['per_serving']['calories']:.0f} kcal · "
+                    f"P {recipe['per_serving']['protein']:.1f} g · "
+                    f"C {recipe['per_serving']['carbs']:.1f} g · "
+                    f"F {recipe['per_serving']['fats']:.1f} g"
+                )
+                recipe_col.caption(
+                    ", ".join(
+                        f"{item['food']['name']} {item['quantity_grams']:g} g"
+                        for item in recipe["ingredients"]
+                    )
+                )
+                if recipe["instructions"]:
+                    recipe_col.caption(recipe["instructions"])
+                servings_to_log = servings_col.number_input(
+                    "Servings to log",
+                    min_value=0.01,
+                    max_value=100.0,
+                    value=1.0,
+                    step=0.25,
+                    key=f"log_recipe_servings_{recipe['id']}",
+                )
+                if log_col.button("Log recipe", key=f"log_recipe_{recipe['id']}"):
+                    try:
+                        api.log_recipe(
+                            recipe["id"],
+                            servings_to_log,
+                            selected_date,
+                        )
+                        st.success(
+                            f"Logged {servings_to_log:g} serving(s) of "
+                            f"{recipe['name']} to {selected_date.isoformat()}."
+                        )
+                        st.rerun()
+                    except APIError as error:
+                        st.error(f"Could not log recipe: {error}")
+                if delete_col.button("Delete", key=f"delete_recipe_{recipe['id']}"):
+                    try:
+                        api.delete_recipe(recipe["id"])
+                        st.success(f"Deleted recipe {recipe['name']}.")
+                        st.rerun()
+                    except APIError as error:
+                        st.error(f"Could not delete recipe: {error}")
+    else:
+        st.info("No recipes saved for this profile yet.")
+
 with insights_tab:
     st.subheader(f"Seven-day nutrition trend through {selected_date:%B %d}")
     daily_totals = {
