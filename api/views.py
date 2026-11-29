@@ -3,7 +3,7 @@ import json
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from functools import wraps
-from typing import Any, Callable
+from typing import Any, Callable, overload
 
 from django.conf import settings
 from django.db import IntegrityError, transaction
@@ -16,25 +16,70 @@ from api.models import (
     MealEntry,
     MealTemplate,
     MealTemplateItem,
+    Recipe,
+    RecipeIngredient,
     UserProfile,
     WeeklyCalorieGoal,
 )
 
 
-def api_endpoint(view: Callable[..., JsonResponse]) -> Callable[..., JsonResponse]:
-    @csrf_exempt
-    @wraps(view)
-    def wrapped(request: HttpRequest, *args: Any, **kwargs: Any) -> JsonResponse:
-        configured_token = settings.MACROMIND_API_TOKEN
-        if not configured_token:
-            return JsonResponse({"error": "The backend API token is not configured."}, status=503)
-        supplied_token = request.headers.get("Authorization", "")
-        expected_token = f"Bearer {configured_token}"
-        if not hmac.compare_digest(supplied_token, expected_token):
-            return JsonResponse({"error": "A valid bearer token is required."}, status=401)
-        return view(request, *args, **kwargs)
+@overload
+def api_endpoint(
+    view: Callable[..., JsonResponse], *, profile_scoped: bool = True
+) -> Callable[..., JsonResponse]: ...
 
-    return wrapped
+
+@overload
+def api_endpoint(
+    view: None = None, *, profile_scoped: bool = True
+) -> Callable[[Callable[..., JsonResponse]], Callable[..., JsonResponse]]: ...
+
+
+def api_endpoint(
+    view: Callable[..., JsonResponse] | None = None,
+    *,
+    profile_scoped: bool = True,
+) -> Any:
+    def decorate(endpoint: Callable[..., JsonResponse]) -> Callable[..., JsonResponse]:
+        @csrf_exempt
+        @wraps(endpoint)
+        def wrapped(request: HttpRequest, *args: Any, **kwargs: Any) -> JsonResponse:
+            configured_token = settings.MACROMIND_API_TOKEN
+            if not configured_token:
+                return JsonResponse(
+                    {"error": "The backend API token is not configured."}, status=503
+                )
+            supplied_token = request.headers.get("Authorization", "")
+            expected_token = f"Bearer {configured_token}"
+            if not hmac.compare_digest(supplied_token, expected_token):
+                return JsonResponse({"error": "A valid bearer token is required."}, status=401)
+            if profile_scoped:
+                raw_profile_id = request.GET.get("profile_id")
+                if raw_profile_id is None:
+                    profile = UserProfile.objects.order_by("pk").first()
+                else:
+                    try:
+                        profile_id = int(raw_profile_id)
+                    except ValueError:
+                        return JsonResponse({"error": "profile_id must be a positive integer."}, status=400)
+                    if profile_id <= 0:
+                        return JsonResponse({"error": "profile_id must be a positive integer."}, status=400)
+                    profile = UserProfile.objects.filter(pk=profile_id).first()
+                if profile is None:
+                    return JsonResponse({"error": "Profile not found."}, status=404)
+                request.META["MACROMIND_PROFILE"] = profile
+            return endpoint(request, *args, **kwargs)
+
+        return wrapped
+
+    return decorate(view) if view is not None else decorate
+
+
+def request_profile(request: HttpRequest) -> UserProfile:
+    profile = request.META.get("MACROMIND_PROFILE")
+    if not isinstance(profile, UserProfile):
+        raise RuntimeError("The request does not have an active profile.")
+    return profile
 
 
 def health(request: HttpRequest) -> JsonResponse:
@@ -64,8 +109,10 @@ def goal_data(goal: Goal) -> dict[str, int]:
     }
 
 
-def profile_data(profile: UserProfile) -> dict[str, float | None]:
+def profile_data(profile: UserProfile) -> dict[str, Any]:
     return {
+        "id": profile.id,
+        "name": profile.name,
         "weight_kg": float(profile.weight_kg) if profile.weight_kg is not None else None,
         "height_cm": float(profile.height_cm) if profile.height_cm is not None else None,
     }
@@ -113,8 +160,12 @@ def decimal_value(data: dict[str, Any], field: str, *, minimum: Decimal = Decima
 
 @api_endpoint
 def foods(request: HttpRequest) -> JsonResponse:
+    profile = request_profile(request)
     if request.method == "GET":
-        return JsonResponse([food_data(food) for food in Food.objects.all()], safe=False)
+        return JsonResponse(
+            [food_data(food) for food in Food.objects.filter(profile=profile)],
+            safe=False,
+        )
     if request.method != "POST":
         return JsonResponse({"error": "Method not allowed."}, status=405)
     try:
@@ -123,6 +174,7 @@ def foods(request: HttpRequest) -> JsonResponse:
         if not isinstance(name, str) or not name.strip():
             raise ValueError("name is required.")
         food = Food.objects.create(
+            profile=profile,
             name=name.strip(),
             calories_per_100g=decimal_value(data, "calories_per_100g"),
             protein_per_100g=decimal_value(data, "protein_per_100g"),
@@ -135,13 +187,13 @@ def foods(request: HttpRequest) -> JsonResponse:
     except ValueError as error:
         return JsonResponse({"error": str(error)}, status=400)
     except IntegrityError:
-        return JsonResponse({"error": "A food with that name already exists."}, status=400)
+        return JsonResponse({"error": "A food with that name already exists in this profile."}, status=400)
     return JsonResponse(food_data(food), status=201)
 
 
 @api_endpoint
 def goal(request: HttpRequest) -> JsonResponse:
-    current_goal, _ = Goal.objects.get_or_create(pk=1)
+    current_goal, _ = Goal.objects.get_or_create(profile=request_profile(request))
     if request.method == "GET":
         return JsonResponse(goal_data(current_goal))
     if request.method != "PUT":
@@ -167,7 +219,7 @@ def goal(request: HttpRequest) -> JsonResponse:
 
 @api_endpoint
 def profile(request: HttpRequest) -> JsonResponse:
-    current_profile, _ = UserProfile.objects.get_or_create(pk=1)
+    current_profile = request_profile(request)
     if request.method == "GET":
         return JsonResponse(profile_data(current_profile))
     if request.method != "PUT":
@@ -211,6 +263,7 @@ def meals(request: HttpRequest) -> JsonResponse:
                     {"error": "start_date must be on or before end_date."}, status=400
                 )
             entries = MealEntry.objects.filter(
+                profile=request_profile(request),
                 date__range=(start_date, end_date)
             ).select_related("food")
             return JsonResponse([meal_data(meal) for meal in entries], safe=False)
@@ -221,7 +274,13 @@ def meals(request: HttpRequest) -> JsonResponse:
         except ValueError:
             return JsonResponse({"error": "date must use YYYY-MM-DD format."}, status=400)
         return JsonResponse(
-            [meal_data(meal) for meal in MealEntry.objects.filter(date=tracking_date).select_related("food")],
+            [
+                meal_data(meal)
+                for meal in MealEntry.objects.filter(
+                    profile=request_profile(request),
+                    date=tracking_date,
+                ).select_related("food")
+            ],
             safe=False,
         )
     if request.method != "POST":
@@ -238,12 +297,16 @@ def meals(request: HttpRequest) -> JsonResponse:
                 for item in items:
                     if not isinstance(item, dict):
                         raise ValueError("Each meal item must be an object.")
-                    food = Food.objects.get(pk=int(item["food_id"]))
+                    food = Food.objects.get(
+                        pk=int(item["food_id"]),
+                        profile=request_profile(request),
+                    )
                     quantity = decimal_value(
                         item, "quantity_grams", minimum=Decimal("0.01")
                     )
                     created_meals.append(
                         MealEntry.objects.create(
+                            profile=request_profile(request),
                             food=food,
                             date=tracking_date,
                             quantity_grams=quantity,
@@ -253,10 +316,18 @@ def meals(request: HttpRequest) -> JsonResponse:
                 [meal_data(meal) for meal in created_meals], safe=False, status=201
             )
 
-        food = Food.objects.get(pk=int(data["food_id"]))
+        food = Food.objects.get(
+            pk=int(data["food_id"]),
+            profile=request_profile(request),
+        )
         tracking_date = date.fromisoformat(str(data["date"]))
         quantity = decimal_value(data, "quantity_grams", minimum=Decimal("0.01"))
-        meal = MealEntry.objects.create(food=food, date=tracking_date, quantity_grams=quantity)
+        meal = MealEntry.objects.create(
+            profile=request_profile(request),
+            food=food,
+            date=tracking_date,
+            quantity_grams=quantity,
+        )
     except (KeyError, TypeError, ValueError, Food.DoesNotExist, InvalidOperation) as error:
         return JsonResponse({"error": "Provide a valid food_id, date, and positive quantity_grams."}, status=400)
     return JsonResponse(meal_data(meal), status=201)
@@ -267,7 +338,7 @@ def food_detail(request: HttpRequest, food_id: int) -> JsonResponse:
     if request.method != "DELETE":
         return JsonResponse({"error": "Method not allowed."}, status=405)
     try:
-        food = Food.objects.get(pk=food_id)
+        food = Food.objects.get(pk=food_id, profile=request_profile(request))
     except Food.DoesNotExist:
         return JsonResponse({"error": "Food not found."}, status=404)
     if food.meal_entries.exists() or food.template_items.exists():
@@ -284,7 +355,7 @@ def meal_detail(request: HttpRequest, meal_id: int) -> JsonResponse:
     if request.method != "DELETE":
         return JsonResponse({"error": "Method not allowed."}, status=405)
     try:
-        meal = MealEntry.objects.get(pk=meal_id)
+        meal = MealEntry.objects.get(pk=meal_id, profile=request_profile(request))
     except MealEntry.DoesNotExist:
         return JsonResponse({"error": "Meal entry not found."}, status=404)
     meal.delete()
