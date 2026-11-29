@@ -1,6 +1,6 @@
 # MacroMind
 
-MacroMind is a single-user calorie and macronutrient tracker. The Streamlit app is the user interface; Django provides a JSON API and stores foods, daily goals, and meal entries in SQLite.
+MacroMind is a multi-profile calorie and macronutrient tracker. The Streamlit app is the user interface; Django provides a JSON API and stores profiles, foods, recipes, goals, and meal entries in SQLite. Profiles are selectable within one shared app and do not require individual sign-in.
 
 Nutrition values are stored per 100 g and scaled by the logged serving size. The starter food library is for demonstration; verify values against the food labels you use.
 
@@ -41,8 +41,10 @@ The app is available at `http://localhost:8501`. For a different backend address
 ## Features
 
 - Add foods with calories, protein, carbohydrates, fat, fiber, sugar, and sodium per 100 g.
+- Create named profiles so family or team members can track independently. Foods, recipes, logs, goals, measurements, and weekly budgets are separated by profile.
 - Log a gram-based portion for a selected day and remove entries.
 - Describe meals in natural language to estimate saved-food portions and macros before logging.
+- Save recipes with ingredients, quantities, instructions, and serving counts; review total and per-serving nutrition and log a selected number of servings.
 - Set daily calorie and macro goals; view intake, remaining calories, goal progress, and an alert when the daily calorie limit is exceeded.
 - Save personal weight (kg) and height (cm) in the sidebar.
 - Get portion-sized, high-protein food picks that fit remaining calorie and protein goals.
@@ -55,7 +57,7 @@ The app is available at `http://localhost:8501`. For a different backend address
 
 ## API
 
-All API routes except the health check require `Authorization: Bearer <MACROMIND_API_TOKEN>`.
+All API routes except the health check require `Authorization: Bearer <MACROMIND_API_TOKEN>`. Profile-scoped routes accept an optional `profile_id` query parameter; requests without one use the default profile for compatibility. A shared API token grants access to all profiles, so profile selection is not an authentication or access-control boundary.
 
 Meal descriptions are parsed locally against foods in the food library. Serving conversions (for example, cups and bowls) are estimates; verify the preview and food nutrition values before logging.
 
@@ -63,6 +65,7 @@ Meal descriptions are parsed locally against foods in the food library. Serving 
 |---|---|---|
 | GET | `/api/health/` | Backend health check |
 | GET, POST | `/api/foods/` | List or add foods |
+| GET, POST | `/api/profiles/` | List or create profiles |
 | GET, PUT | `/api/goal/` | Read or update the daily goal |
 | GET, PUT | `/api/profile/` | Read or update personal weight (kg) and height (cm) |
 | GET, POST | `/api/meals/` | List meals (`?date=YYYY-MM-DD` or `?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD`) or log a meal |
@@ -71,16 +74,17 @@ Meal descriptions are parsed locally against foods in the food library. Serving 
 | GET, PUT | `/api/weekly-calorie-goal/?week_start=YYYY-MM-DD` | Read or update a seven-day calorie budget |
 | GET, POST | `/api/meal-templates/` | List or create reusable meal templates |
 | DELETE | `/api/meal-templates/<id>/` | Remove a meal template |
+| GET, POST | `/api/recipes/` | List or create recipes and ingredient lists |
+| POST | `/api/recipes/<id>/log/` | Log a recipe serving count for a date |
+| DELETE | `/api/recipes/<id>/` | Remove a recipe |
 
 ## Deployment
 
-Deploy Django and Streamlit as separate services. Configure `MACROMIND_API_TOKEN` on both services with the same secret. On Streamlit, values may be set in the app's secrets, for example:
+Deploy Django and Streamlit as separate services. Configure `MACROMIND_API_TOKEN` on both services with the same secret. Everyone using that token can access every profile; use a separate authenticated identity and authorization layer if profiles require private access. On Streamlit, values may be set in the app's secrets, for example:
 
 ```toml
 MACROMIND_API_URL = "https://your-backend.example.com"
 MACROMIND_API_TOKEN = "your-long-random-token"
 ```
 
-For Django, configure `DJANGO_SECRET_KEY`, `DJANGO_DEBUG=false`, `DJANGO_ALLOWED_HOSTS`, `MACROMIND_API_TOKEN`, and a persistent `MACROMIND_DATABASE` path. Run `python manage.py migrate` as a release/startup step, then serve `config.wsgi:application` with a production WSGI server (for example `gunicorn config.wsgi:application`). Streamlit should use `streamlit run app.py`. Put the backend behind HTTPS and use a managed persistent disk for its SQLite database; SQLite is intended for a single-user deployment, not concurrent multi-user hosting.
-
-This initial version has one shared daily goal and food/meal library per deployment; it does not include user accounts or multi-user isolation.
+For Django, configure `DJANGO_SECRET_KEY`, `DJANGO_DEBUG=false`, `DJANGO_ALLOWED_HOSTS`, `MACROMIND_API_TOKEN`, and a persistent `MACROMIND_DATABASE` path. Run `python manage.py migrate` as a release/startup step, then serve `config.wsgi:application` with a production WSGI server (for example `gunicorn config.wsgi:application`). Streamlit should use `streamlit run app.py`. Put the backend behind HTTPS and use a persistent database appropriate for the expected concurrency.
