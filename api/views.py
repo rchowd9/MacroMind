@@ -39,7 +39,10 @@ def api_endpoint(
     view: Callable[..., JsonResponse] | None = None,
     *,
     profile_scoped: bool = True,
-) -> Any:
+) -> (
+    Callable[..., JsonResponse]
+    | Callable[[Callable[..., JsonResponse]], Callable[..., JsonResponse]]
+):
     def decorate(endpoint: Callable[..., JsonResponse]) -> Callable[..., JsonResponse]:
         @csrf_exempt
         @wraps(endpoint)
