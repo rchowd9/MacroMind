@@ -228,6 +228,31 @@ def meals(request: HttpRequest) -> JsonResponse:
         return JsonResponse({"error": "Method not allowed."}, status=405)
     try:
         data = parse_body(request)
+        if "items" in data:
+            items = data["items"]
+            if not isinstance(items, list) or not items or len(items) > 20:
+                raise ValueError("Provide between 1 and 20 meal items.")
+            tracking_date = date.fromisoformat(str(data["date"]))
+            created_meals = []
+            with transaction.atomic():
+                for item in items:
+                    if not isinstance(item, dict):
+                        raise ValueError("Each meal item must be an object.")
+                    food = Food.objects.get(pk=int(item["food_id"]))
+                    quantity = decimal_value(
+                        item, "quantity_grams", minimum=Decimal("0.01")
+                    )
+                    created_meals.append(
+                        MealEntry.objects.create(
+                            food=food,
+                            date=tracking_date,
+                            quantity_grams=quantity,
+                        )
+                    )
+            return JsonResponse(
+                [meal_data(meal) for meal in created_meals], safe=False, status=201
+            )
+
         food = Food.objects.get(pk=int(data["food_id"]))
         tracking_date = date.fromisoformat(str(data["date"]))
         quantity = decimal_value(data, "quantity_grams", minimum=Decimal("0.01"))

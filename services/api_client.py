@@ -59,6 +59,18 @@ class MacroMindAPI:
             },
         )
 
+    def create_meals(
+        self, items: list[dict[str, Any]], tracking_date: date
+    ) -> list[dict[str, Any]]:
+        return self._request(
+            "POST",
+            "/api/meals/",
+            json={
+                "items": items,
+                "date": tracking_date.isoformat(),
+            },
+        )
+
     def delete_meal(self, meal_id: int) -> None:
         self._request("DELETE", f"/api/meals/{meal_id}/")
 

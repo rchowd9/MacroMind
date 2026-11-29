@@ -3,6 +3,7 @@ import json
 from django.test import TestCase, override_settings
 
 from api.models import Food, MealEntry, MealTemplate, MealTemplateItem
+from services.meal_parser import parse_meal_description
 from services.recommendation_service import recommend_protein_foods
 
 
@@ -66,6 +67,36 @@ class MacroMindAPITests(TestCase):
         self.assertEqual(response.json()["totals"]["sodium_mg"], 1)
         self.assertEqual(len(self.client.get("/api/meals/?date=2026-11-09").json()), 1)
         self.assertEqual(len(self.client.get("/api/meals/?date=2026-11-10").json()), 0)
+
+    def test_log_multiple_meals_atomically(self) -> None:
+        response = self.client.post(
+            "/api/meals/",
+            data=json.dumps(
+                {
+                    "date": "2026-11-09",
+                    "items": [
+                        {"food_id": self.food.id, "quantity_grams": 50},
+                        {"food_id": 999999, "quantity_grams": 100},
+                    ],
+                }
+            ),
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(MealEntry.objects.filter(date="2026-11-09").exists())
+
+        response = self.client.post(
+            "/api/meals/",
+            data=json.dumps(
+                {
+                    "date": "2026-11-09",
+                    "items": [{"food_id": self.food.id, "quantity_grams": 50}],
+                }
+            ),
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(len(response.json()), 1)
 
     def test_list_meals_for_date_range(self) -> None:
         MealEntry.objects.create(food=self.food, quantity_grams=100, date="2026-11-09")
@@ -182,6 +213,30 @@ class MacroMindAPITests(TestCase):
             ),
             [],
         )
+
+    def test_parse_meal_description_estimates_saved_food_portions(self) -> None:
+        daal = {
+            "name": "Daal",
+            "calories_per_100g": 116,
+            "protein_per_100g": 9,
+            "carbs_per_100g": 20,
+            "fats_per_100g": 0.4,
+        }
+        rice = {
+            "name": "Rice",
+            "calories_per_100g": 130,
+            "protein_per_100g": 2.7,
+            "carbs_per_100g": 28,
+            "fats_per_100g": 0.3,
+        }
+        items = parse_meal_description("1 bowl daal, 2 cups rice", [daal, rice])
+        self.assertEqual([item["quantity_grams"] for item in items], [240, 316])
+        self.assertEqual(items[0]["totals"]["calories"], 278.4)
+        self.assertEqual(items[1]["totals"]["protein"], 8.532)
+
+    def test_parse_meal_description_rejects_unknown_foods(self) -> None:
+        with self.assertRaisesRegex(ValueError, "Add it to the food library"):
+            parse_meal_description("1 bowl daal", [])
 
     def test_weekly_calorie_goal_defaults_to_daily_goal_and_can_be_updated(self) -> None:
         response = self.client.get(

@@ -7,6 +7,7 @@ import streamlit as st
 from streamlit.errors import StreamlitSecretNotFoundError
 
 from services.api_client import APIError, MacroMindAPI
+from services.meal_parser import parse_meal_description
 from services.recommendation_service import recommend_protein_foods
 
 
@@ -156,6 +157,11 @@ protein_col.metric("Protein", f"{protein:.1f} g", f"of {goal['protein_goal']} g"
 carbs_col.metric("Carbohydrates", f"{carbs:.1f} g", f"of {goal['carbs_goal']} g")
 fats_col.metric("Fat", f"{fats:.1f} g", f"of {goal['fats_goal']} g")
 st.progress(min(calories / goal["calorie_goal"], 1.0), text="Daily calorie goal")
+if calories > goal["calorie_goal"]:
+    st.warning(
+        f"Daily calorie limit exceeded by "
+        f"{calories - goal['calorie_goal']:,.0f} kcal."
+    )
 fiber_col, sugar_col, sodium_col = st.columns(3)
 fiber_col.metric("Fiber", f"{fiber:.1f} g")
 sugar_col.metric("Sugar", f"{sugar:.1f} g")
@@ -167,6 +173,57 @@ log_tab, foods_tab, meals_tab, templates_tab, insights_tab = st.tabs(
 
 with log_tab:
     st.subheader("Add food to your day")
+    st.markdown("#### Describe a meal")
+    st.caption(
+        "Portions are estimates based on saved foods. Review the nutrition before logging."
+    )
+    with st.form("parse_meal_form"):
+        meal_description = st.text_input(
+            "Meal description",
+            placeholder="1 bowl daal, 2 cups rice",
+        )
+        estimate_meal = st.form_submit_button("Estimate meal")
+    if estimate_meal:
+        try:
+            st.session_state["meal_parse_preview"] = parse_meal_description(
+                meal_description, foods
+            )
+        except ValueError as error:
+            st.session_state.pop("meal_parse_preview", None)
+            st.error(str(error))
+
+    parsed_items = st.session_state.get("meal_parse_preview")
+    if parsed_items:
+        preview_rows = [
+            {
+                "Food": item["food"]["name"],
+                "Estimated amount (g)": round(item["quantity_grams"]),
+                "Calories": round(item["totals"]["calories"]),
+                "Protein (g)": round(item["totals"]["protein"], 1),
+                "Carbs (g)": round(item["totals"]["carbs"], 1),
+                "Fat (g)": round(item["totals"]["fats"], 1),
+            }
+            for item in parsed_items
+        ]
+        st.dataframe(preview_rows, hide_index=True, use_container_width=True)
+        if st.button("Log estimated meal", type="primary"):
+            try:
+                api.create_meals(
+                    [
+                        {
+                            "food_id": item["food"]["id"],
+                            "quantity_grams": item["quantity_grams"],
+                        }
+                        for item in parsed_items
+                    ],
+                    selected_date,
+                )
+                st.session_state.pop("meal_parse_preview", None)
+                st.success(f"Added estimated meal to {selected_date.isoformat()}.")
+                st.rerun()
+            except APIError as error:
+                st.error(f"Could not add estimated meal: {error}")
+
     st.markdown("#### Smart protein picks")
     if protein_recommendations:
         st.caption("Portions are sized to fit your remaining calorie and protein goals.")

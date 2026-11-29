@@ -42,7 +42,8 @@ The app is available at `http://localhost:8501`. For a different backend address
 
 - Add foods with calories, protein, carbohydrates, fat, fiber, sugar, and sodium per 100 g.
 - Log a gram-based portion for a selected day and remove entries.
-- Set daily calorie and macro goals; view intake, remaining calories, and goal progress.
+- Describe meals in natural language to estimate saved-food portions and macros before logging.
+- Set daily calorie and macro goals; view intake, remaining calories, goal progress, and an alert when the daily calorie limit is exceeded.
 - Save personal weight (kg) and height (cm) in the sidebar.
 - Get portion-sized, high-protein food picks that fit remaining calorie and protein goals.
 - Review a seven-day calorie trend with average intake, goal-range days, and daily macros.
@@ -55,6 +56,8 @@ The app is available at `http://localhost:8501`. For a different backend address
 ## API
 
 All API routes except the health check require `Authorization: Bearer <MACROMIND_API_TOKEN>`.
+
+Meal descriptions are parsed locally against foods in the food library. Serving conversions (for example, cups and bowls) are estimates; verify the preview and food nutrition values before logging.
 
 | Method | Route | Purpose |
 |---|---|---|
