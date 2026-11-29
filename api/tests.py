@@ -90,17 +90,29 @@ class MacroMindAPITests(TestCase):
         family_food_id = response.json()["id"]
         self.assertEqual(len(self.client.get("/api/foods/").json()), 1)
 
-        self.assertEqual(
-            self.client.get(f"/api/goal/?profile_id={family_id}").json()["calorie_goal"],
-            2000,
+        response = self.client.put(
+            f"/api/goal/?profile_id={family_id}",
+            data=json.dumps(
+                {
+                    "calorie_goal": 2500,
+                    "protein_goal": 160,
+                    "carbs_goal": 260,
+                    "fats_goal": 75,
+                }
+            ),
+            content_type="application/json",
         )
-        self.assertEqual(
-            self.client.get("/api/profile/").json()["weight_kg"], None
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.client.get("/api/goal/").json()["calorie_goal"], 2000)
+        self.assertIsNone(self.client.get("/api/profile/").json()["weight_kg"])
+        response = self.client.put(
+            f"/api/profile/?profile_id={family_id}",
+            data=json.dumps({"weight_kg": 65, "height_cm": 170}),
+            content_type="application/json",
         )
-        self.assertEqual(
-            self.client.get(f"/api/profile/?profile_id={family_id}").json()["weight_kg"],
-            None,
-        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["weight_kg"], 65)
+        self.assertIsNone(self.client.get("/api/profile/").json()["weight_kg"])
         response = self.client.post(
             f"/api/meals/?profile_id={family_id}",
             data=json.dumps(
