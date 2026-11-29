@@ -2,8 +2,21 @@ from django.core.validators import MinValueValidator
 from django.db import models
 
 
-class Food(models.Model):
+class UserProfile(models.Model):
     name = models.CharField(max_length=120, unique=True)
+    weight_kg = models.DecimalField(max_digits=6, decimal_places=2, null=True, blank=True)
+    height_cm = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self) -> str:
+        return self.name
+
+
+class Food(models.Model):
+    profile = models.ForeignKey(UserProfile, on_delete=models.CASCADE, related_name="foods")
+    name = models.CharField(max_length=120)
     calories_per_100g = models.DecimalField(max_digits=7, decimal_places=2, validators=[MinValueValidator(0)])
     protein_per_100g = models.DecimalField(max_digits=6, decimal_places=2, validators=[MinValueValidator(0)])
     carbs_per_100g = models.DecimalField(max_digits=6, decimal_places=2, validators=[MinValueValidator(0)])
@@ -15,12 +28,16 @@ class Food(models.Model):
 
     class Meta:
         ordering = ["name"]
+        constraints = [
+            models.UniqueConstraint(fields=["profile", "name"], name="api_food_profile_name_uniq"),
+        ]
 
     def __str__(self) -> str:
         return self.name
 
 
 class Goal(models.Model):
+    profile = models.OneToOneField(UserProfile, on_delete=models.CASCADE, related_name="goal")
     calorie_goal = models.PositiveIntegerField(default=2000)
     protein_goal = models.PositiveIntegerField(default=150)
     carbs_goal = models.PositiveIntegerField(default=250)
@@ -30,12 +47,8 @@ class Goal(models.Model):
         verbose_name = "daily goal"
 
 
-class UserProfile(models.Model):
-    weight_kg = models.DecimalField(max_digits=6, decimal_places=2, null=True, blank=True)
-    height_cm = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
-
-
 class MealEntry(models.Model):
+    profile = models.ForeignKey(UserProfile, on_delete=models.CASCADE, related_name="meal_entries")
     food = models.ForeignKey(Food, on_delete=models.PROTECT, related_name="meal_entries")
     quantity_grams = models.DecimalField(max_digits=8, decimal_places=2, validators=[MinValueValidator(0.01)])
     date = models.DateField(db_index=True)
@@ -49,24 +62,42 @@ class MealEntry(models.Model):
 
 
 class WeeklyCalorieGoal(models.Model):
-    week_start = models.DateField(unique=True)
+    profile = models.ForeignKey(
+        UserProfile,
+        on_delete=models.CASCADE,
+        related_name="weekly_calorie_goals",
+    )
+    week_start = models.DateField()
     calorie_goal = models.PositiveIntegerField()
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
         ordering = ["week_start"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["profile", "week_start"],
+                name="api_weekly_goal_profile_week_uniq",
+            ),
+        ]
 
     def __str__(self) -> str:
         return f"{self.week_start.isoformat()}: {self.calorie_goal} kcal"
 
 
 class MealTemplate(models.Model):
-    name = models.CharField(max_length=120, unique=True)
+    profile = models.ForeignKey(UserProfile, on_delete=models.CASCADE, related_name="meal_templates")
+    name = models.CharField(max_length=120)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ["name"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["profile", "name"],
+                name="api_meal_template_profile_name_uniq",
+            ),
+        ]
 
     def __str__(self) -> str:
         return self.name
@@ -80,6 +111,39 @@ class MealTemplateItem(models.Model):
         decimal_places=2,
         validators=[MinValueValidator(0.01)],
     )
+
+
+class Recipe(models.Model):
+    profile = models.ForeignKey(UserProfile, on_delete=models.CASCADE, related_name="recipes")
+    name = models.CharField(max_length=120)
+    instructions = models.TextField(blank=True)
+    servings = models.PositiveSmallIntegerField(default=1)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["name"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["profile", "name"],
+                name="api_recipe_profile_name_uniq",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return self.name
+
+
+class RecipeIngredient(models.Model):
+    recipe = models.ForeignKey(Recipe, on_delete=models.CASCADE, related_name="ingredients")
+    food = models.ForeignKey(Food, on_delete=models.PROTECT, related_name="recipe_ingredients")
+    quantity_grams = models.DecimalField(
+        max_digits=8,
+        decimal_places=2,
+        validators=[MinValueValidator(0.01)],
+    )
+
+    class Meta:
+        ordering = ["id"]
 
     class Meta:
         ordering = ["id"]
