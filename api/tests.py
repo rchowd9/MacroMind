@@ -61,6 +61,77 @@ class MacroMindAPITests(TestCase):
         self.assertEqual(response.json()["sodium_mg_per_100g"], 1)
         self.assertEqual(len(self.client.get("/api/foods/").json()), 2)
 
+    def test_profiles_isolate_foods_goals_and_meals(self) -> None:
+        response = self.client.post(
+            "/api/profiles/",
+            data=json.dumps({"name": "Family"}),
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 201)
+        family_id = response.json()["id"]
+        self.assertEqual(
+            self.client.get(f"/api/foods/?profile_id={family_id}").json(),
+            [],
+        )
+
+        payload = {
+            "name": "Oats",
+            "calories_per_100g": 400,
+            "protein_per_100g": 17,
+            "carbs_per_100g": 67,
+            "fats_per_100g": 7,
+        }
+        response = self.client.post(
+            f"/api/foods/?profile_id={family_id}",
+            data=json.dumps(payload),
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 201)
+        family_food_id = response.json()["id"]
+        self.assertEqual(len(self.client.get("/api/foods/").json()), 1)
+
+        self.assertEqual(
+            self.client.get(f"/api/goal/?profile_id={family_id}").json()["calorie_goal"],
+            2000,
+        )
+        self.assertEqual(
+            self.client.get("/api/profile/").json()["weight_kg"],
+            None,
+        )
+        self.assertEqual(
+            self.client.get(f"/api/profile/?profile_id={family_id}").json()["weight_kg"],
+            None,
+        )
+        response = self.client.post(
+            "/api/meals/?profile_id={}".format(family_id),
+            data=json.dumps(
+                {
+                    "food_id": self.food.id,
+                    "quantity_grams": 100,
+                    "date": "2026-11-09",
+                }
+            ),
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 400)
+        response = self.client.post(
+            f"/api/meals/?profile_id={family_id}",
+            data=json.dumps(
+                {
+                    "food_id": family_food_id,
+                    "quantity_grams": 100,
+                    "date": "2026-11-09",
+                }
+            ),
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(len(self.client.get("/api/meals/?date=2026-11-09").json()), 0)
+        self.assertEqual(
+            len(self.client.get(f"/api/meals/?date=2026-11-09&profile_id={family_id}").json()),
+            1,
+        )
+
     def test_log_meal_calculates_nutrition_and_filters_by_date(self) -> None:
         response = self.client.post(
             "/api/meals/",
@@ -366,3 +437,96 @@ class MacroMindAPITests(TestCase):
         response = self.client.delete(f"/api/foods/{self.food.id}/")
         self.assertEqual(response.status_code, 409)
         self.assertTrue(Food.objects.filter(pk=self.food.id).exists())
+
+    def test_create_list_log_and_delete_recipe(self) -> None:
+        apple = Food.objects.create(
+            profile=self.profile,
+            name="Apple",
+            calories_per_100g=52,
+            protein_per_100g=0.3,
+            carbs_per_100g=13.8,
+            fats_per_100g=0.2,
+        )
+        response = self.client.post(
+            "/api/recipes/",
+            data=json.dumps(
+                {
+                    "name": "Oat bowl",
+                    "instructions": "Mix and serve.",
+                    "servings": 2,
+                    "ingredients": [
+                        {"food_id": self.food.id, "quantity_grams": 50},
+                        {"food_id": apple.id, "quantity_grams": 200},
+                    ],
+                }
+            ),
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 201)
+        recipe = response.json()
+        self.assertEqual(recipe["name"], "Oat bowl")
+        self.assertEqual(len(recipe["ingredients"]), 2)
+        self.assertEqual(recipe["totals"]["calories"], 298.5)
+        self.assertEqual(recipe["per_serving"]["calories"], 149.25)
+
+        self.assertEqual(len(self.client.get("/api/recipes/").json()), 1)
+        response = self.client.post(
+            f"/api/recipes/{recipe['id']}/log/",
+            data=json.dumps({"date": "2026-11-09", "servings": 0.5}),
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(len(response.json()), 2)
+        self.assertEqual(
+            sum(meal["totals"]["calories"] for meal in response.json()),
+            149.25,
+        )
+        self.assertEqual(len(self.client.get("/api/meals/?date=2026-11-09").json()), 2)
+
+        response = self.client.delete(f"/api/recipes/{recipe['id']}/")
+        self.assertEqual(response.status_code, 204)
+        self.assertFalse(Recipe.objects.filter(pk=recipe["id"]).exists())
+        self.assertFalse(RecipeIngredient.objects.filter(recipe_id=recipe["id"]).exists())
+
+    def test_recipe_creation_rolls_back_invalid_ingredients(self) -> None:
+        response = self.client.post(
+            "/api/recipes/",
+            data=json.dumps(
+                {
+                    "name": "Invalid recipe",
+                    "ingredients": [
+                        {"food_id": self.food.id, "quantity_grams": 50},
+                        {"food_id": 999999, "quantity_grams": 100},
+                    ],
+                }
+            ),
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(Recipe.objects.filter(name="Invalid recipe").exists())
+
+    def test_recipe_is_scoped_to_active_profile(self) -> None:
+        recipe = Recipe.objects.create(
+            profile=self.profile,
+            name="Oats recipe",
+            servings=1,
+        )
+        RecipeIngredient.objects.create(
+            recipe=recipe,
+            food=self.food,
+            quantity_grams=50,
+        )
+        response = self.client.post(
+            "/api/profiles/",
+            data=json.dumps({"name": "Another profile"}),
+            content_type="application/json",
+        )
+        other_profile_id = response.json()["id"]
+        self.assertEqual(
+            self.client.get(f"/api/recipes/?profile_id={other_profile_id}").json(),
+            [],
+        )
+        self.assertEqual(
+            self.client.delete(f"/api/recipes/{recipe.id}/?profile_id={other_profile_id}").status_code,
+            404,
+        )
