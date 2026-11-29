@@ -13,6 +13,13 @@ class MacroMindAPI:
         self.base_url = base_url.rstrip("/")
         self.token = token
         self.timeout = timeout
+        self.profile_id: int | None = None
+
+    def list_profiles(self) -> list[dict[str, Any]]:
+        return self._request("GET", "/api/profiles/")
+
+    def create_profile(self, name: str) -> dict[str, Any]:
+        return self._request("POST", "/api/profiles/", json={"name": name})
 
     def list_foods(self) -> list[dict[str, Any]]:
         return self._request("GET", "/api/foods/")
@@ -100,8 +107,33 @@ class MacroMindAPI:
     def delete_meal_template(self, template_id: int) -> None:
         self._request("DELETE", f"/api/meal-templates/{template_id}/")
 
+    def list_recipes(self) -> list[dict[str, Any]]:
+        return self._request("GET", "/api/recipes/")
+
+    def create_recipe(self, recipe: dict[str, Any]) -> dict[str, Any]:
+        return self._request("POST", "/api/recipes/", json=recipe)
+
+    def log_recipe(
+        self, recipe_id: int, servings: float, tracking_date: date
+    ) -> list[dict[str, Any]]:
+        return self._request(
+            "POST",
+            f"/api/recipes/{recipe_id}/log/",
+            json={
+                "servings": servings,
+                "date": tracking_date.isoformat(),
+            },
+        )
+
+    def delete_recipe(self, recipe_id: int) -> None:
+        self._request("DELETE", f"/api/recipes/{recipe_id}/")
+
     def _request(self, method: str, path: str, **kwargs: Any) -> Any:
         headers = {"Authorization": f"Bearer {self.token}"} if self.token else {}
+        if self.profile_id is not None and not path.startswith("/api/profiles/"):
+            params = dict(kwargs.get("params", {}))
+            params["profile_id"] = self.profile_id
+            kwargs["params"] = params
         try:
             response = requests.request(
                 method,

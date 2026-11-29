@@ -365,9 +365,9 @@ def food_detail(request: HttpRequest, food_id: int) -> JsonResponse:
         food = Food.objects.get(pk=food_id, profile=request_profile(request))
     except Food.DoesNotExist:
         return JsonResponse({"error": "Food not found."}, status=404)
-    if food.meal_entries.exists() or food.template_items.exists():
+    if food.meal_entries.exists() or food.template_items.exists() or food.recipe_ingredients.exists():
         return JsonResponse(
-            {"error": "This food is used by logged meals or meal templates and cannot be deleted."},
+            {"error": "This food is used by logged meals, meal templates, or recipes and cannot be deleted."},
             status=409,
         )
     food.delete()
@@ -481,6 +481,158 @@ def meal_template_data(template: MealTemplate) -> dict[str, Any]:
             "sodium_mg": sodium_mg,
         },
     }
+
+
+def recipe_data(recipe: Recipe) -> dict[str, Any]:
+    ingredients = []
+    totals = {
+        "calories": 0.0,
+        "protein": 0.0,
+        "carbs": 0.0,
+        "fats": 0.0,
+        "fiber": 0.0,
+        "sugar": 0.0,
+        "sodium_mg": 0.0,
+    }
+    for ingredient in recipe.ingredients.select_related("food"):
+        factor = ingredient.quantity_grams / Decimal("100")
+        food = ingredient.food
+        ingredients.append(
+            {
+                "food": food_data(food),
+                "quantity_grams": float(ingredient.quantity_grams),
+            }
+        )
+        totals["calories"] += float(food.calories_per_100g * factor)
+        totals["protein"] += float(food.protein_per_100g * factor)
+        totals["carbs"] += float(food.carbs_per_100g * factor)
+        totals["fats"] += float(food.fats_per_100g * factor)
+        totals["fiber"] += float(food.fiber_per_100g * factor)
+        totals["sugar"] += float(food.sugar_per_100g * factor)
+        totals["sodium_mg"] += float(food.sodium_mg_per_100g * factor)
+    return {
+        "id": recipe.id,
+        "name": recipe.name,
+        "instructions": recipe.instructions,
+        "servings": recipe.servings,
+        "ingredients": ingredients,
+        "totals": totals,
+        "per_serving": {
+            nutrient: amount / recipe.servings
+            for nutrient, amount in totals.items()
+        },
+    }
+
+
+@api_endpoint
+def recipes(request: HttpRequest) -> JsonResponse:
+    profile = request_profile(request)
+    if request.method == "GET":
+        saved_recipes = Recipe.objects.filter(profile=profile).prefetch_related(
+            "ingredients__food"
+        )
+        return JsonResponse([recipe_data(recipe) for recipe in saved_recipes], safe=False)
+    if request.method != "POST":
+        return JsonResponse({"error": "Method not allowed."}, status=405)
+    try:
+        data = parse_body(request)
+        name = data.get("name")
+        instructions = data.get("instructions", "")
+        items = data.get("ingredients")
+        servings = data.get("servings", 1)
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError("name is required.")
+        if not isinstance(instructions, str):
+            raise ValueError("instructions must be text.")
+        if isinstance(servings, bool) or not str(servings).isdigit() or not 1 <= int(servings) <= 32767:
+            raise ValueError("servings must be a positive whole number.")
+        if not isinstance(items, list) or not items or len(items) > 20:
+            raise ValueError("Provide between 1 and 20 recipe ingredients.")
+
+        with transaction.atomic():
+            recipe = Recipe.objects.create(
+                profile=profile,
+                name=name.strip(),
+                instructions=instructions.strip(),
+                servings=int(servings),
+            )
+            for item in items:
+                if not isinstance(item, dict):
+                    raise ValueError("Each recipe ingredient must be an object.")
+                food = Food.objects.get(
+                    pk=int(item["food_id"]),
+                    profile=profile,
+                )
+                quantity = decimal_value(item, "quantity_grams", minimum=Decimal("0.01"))
+                RecipeIngredient.objects.create(
+                    recipe=recipe,
+                    food=food,
+                    quantity_grams=quantity,
+                )
+    except Food.DoesNotExist:
+        return JsonResponse(
+            {"error": "A recipe ingredient references an unknown food in this profile."},
+            status=400,
+        )
+    except IntegrityError:
+        return JsonResponse(
+            {"error": "A recipe with that name already exists in this profile."},
+            status=400,
+        )
+    except (KeyError, TypeError, ValueError) as error:
+        message = str(error) if str(error) else "Provide valid recipe ingredients."
+        return JsonResponse({"error": message}, status=400)
+    return JsonResponse(recipe_data(recipe), status=201)
+
+
+@api_endpoint
+def recipe_detail(request: HttpRequest, recipe_id: int) -> JsonResponse:
+    if request.method != "DELETE":
+        return JsonResponse({"error": "Method not allowed."}, status=405)
+    try:
+        recipe = Recipe.objects.get(
+            pk=recipe_id,
+            profile=request_profile(request),
+        )
+    except Recipe.DoesNotExist:
+        return JsonResponse({"error": "Recipe not found."}, status=404)
+    recipe.delete()
+    return JsonResponse({}, status=204)
+
+
+@api_endpoint
+def log_recipe(request: HttpRequest, recipe_id: int) -> JsonResponse:
+    if request.method != "POST":
+        return JsonResponse({"error": "Method not allowed."}, status=405)
+    try:
+        data = parse_body(request)
+        tracking_date = date.fromisoformat(str(data["date"]))
+        servings = decimal_value(data, "servings", minimum=Decimal("0.01"))
+        if servings > Decimal("100"):
+            raise ValueError("servings must be at most 100.")
+        recipe = Recipe.objects.get(
+            pk=recipe_id,
+            profile=request_profile(request),
+        )
+        ingredients = list(recipe.ingredients.select_related("food"))
+        if not ingredients:
+            raise ValueError("A recipe must have at least one ingredient to be logged.")
+        with transaction.atomic():
+            meals = [
+                MealEntry.objects.create(
+                    profile=request_profile(request),
+                    food=ingredient.food,
+                    quantity_grams=ingredient.quantity_grams * servings,
+                    date=tracking_date,
+                )
+                for ingredient in ingredients
+            ]
+    except Recipe.DoesNotExist:
+        return JsonResponse({"error": "Recipe not found."}, status=404)
+    except (KeyError, TypeError, ValueError, InvalidOperation) as error:
+        message = str(error) if str(error) else "Provide a valid date and positive servings."
+        return JsonResponse({"error": message}, status=400)
+    return JsonResponse([meal_data(meal) for meal in meals], safe=False, status=201)
 
 
 @api_endpoint
