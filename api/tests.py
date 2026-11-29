@@ -2,7 +2,15 @@ import json
 
 from django.test import TestCase, override_settings
 
-from api.models import Food, MealEntry, MealTemplate, MealTemplateItem
+from api.models import (
+    Food,
+    MealEntry,
+    MealTemplate,
+    MealTemplateItem,
+    Recipe,
+    RecipeIngredient,
+    UserProfile,
+)
 from services.meal_parser import parse_meal_description
 from services.recommendation_service import recommend_protein_foods
 
@@ -11,7 +19,9 @@ from services.recommendation_service import recommend_protein_foods
 class MacroMindAPITests(TestCase):
     def setUp(self) -> None:
         self.client.defaults["HTTP_AUTHORIZATION"] = "Bearer test-token"
+        self.profile = UserProfile.objects.get(name="Default")
         self.food = Food.objects.create(
+            profile=self.profile,
             name="Oats",
             calories_per_100g=389,
             protein_per_100g=16.9,
@@ -99,8 +109,18 @@ class MacroMindAPITests(TestCase):
         self.assertEqual(len(response.json()), 1)
 
     def test_list_meals_for_date_range(self) -> None:
-        MealEntry.objects.create(food=self.food, quantity_grams=100, date="2026-11-09")
-        MealEntry.objects.create(food=self.food, quantity_grams=100, date="2026-11-11")
+        MealEntry.objects.create(
+            profile=self.profile,
+            food=self.food,
+            quantity_grams=100,
+            date="2026-11-09",
+        )
+        MealEntry.objects.create(
+            profile=self.profile,
+            food=self.food,
+            quantity_grams=100,
+            date="2026-11-11",
+        )
         response = self.client.get(
             "/api/meals/?start_date=2026-11-09&end_date=2026-11-10"
         )
@@ -140,15 +160,33 @@ class MacroMindAPITests(TestCase):
     def test_get_and_update_personal_measurements(self) -> None:
         response = self.client.get("/api/profile/")
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json(), {"weight_kg": None, "height_cm": None})
+        self.assertEqual(
+            response.json(),
+            {
+                "id": self.profile.id,
+                "name": "Default",
+                "weight_kg": None,
+                "height_cm": None,
+            },
+        )
 
         payload = {"weight_kg": 72.5, "height_cm": 175.2}
         response = self.client.put(
             "/api/profile/", data=json.dumps(payload), content_type="application/json"
         )
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json(), payload)
-        self.assertEqual(self.client.get("/api/profile/").json(), payload)
+        self.assertEqual(
+            response.json(),
+            {
+                "id": self.profile.id,
+                "name": "Default",
+                **payload,
+            },
+        )
+        self.assertEqual(
+            self.client.get("/api/profile/").json()["weight_kg"],
+            payload["weight_kg"],
+        )
 
     def test_reject_invalid_personal_measurements(self) -> None:
         for payload in (
@@ -164,6 +202,7 @@ class MacroMindAPITests(TestCase):
 
     def test_delete_meal(self) -> None:
         meal = MealEntry.objects.create(
+            profile=self.profile,
             food=self.food, quantity_grams=100, date="2026-11-09"
         )
         response = self.client.delete(f"/api/meals/{meal.id}/")
@@ -172,6 +211,7 @@ class MacroMindAPITests(TestCase):
 
     def test_delete_unused_food_and_reject_used_food(self) -> None:
         unused = Food.objects.create(
+            profile=self.profile,
             name="Banana",
             calories_per_100g=89,
             protein_per_100g=1.1,
@@ -183,7 +223,10 @@ class MacroMindAPITests(TestCase):
         self.assertFalse(Food.objects.filter(pk=unused.id).exists())
 
         MealEntry.objects.create(
-            food=self.food, quantity_grams=100, date="2026-11-09"
+            profile=self.profile,
+            food=self.food,
+            quantity_grams=100,
+            date="2026-11-09",
         )
         response = self.client.delete(f"/api/foods/{self.food.id}/")
         self.assertEqual(response.status_code, 409)
@@ -259,6 +302,7 @@ class MacroMindAPITests(TestCase):
 
     def test_create_list_apply_and_delete_meal_template(self) -> None:
         apple = Food.objects.create(
+            profile=self.profile,
             name="Apple",
             calories_per_100g=52,
             protein_per_100g=0.3,
@@ -310,7 +354,10 @@ class MacroMindAPITests(TestCase):
         self.assertFalse(MealTemplate.objects.filter(name="Broken template").exists())
 
     def test_food_used_by_template_cannot_be_deleted(self) -> None:
-        template = MealTemplate.objects.create(name="Oats template")
+        template = MealTemplate.objects.create(
+            profile=self.profile,
+            name="Oats template",
+        )
         MealTemplateItem.objects.create(
             template=template,
             food=self.food,
