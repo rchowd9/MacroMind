@@ -41,6 +41,7 @@ The app is available at `http://localhost:8501`. For a different backend address
 ## Features
 
 - Add foods with calories, protein, carbohydrates, fat, fiber, sugar, and sodium per 100 g.
+- Browse profile-specific foods as cards showing calories, macros, and other nutrients; custom foods are saved to the active profile.
 - Create named profiles so family or team members can track independently. Foods, recipes, logs, goals, measurements, and weekly budgets are separated by profile.
 - Log a gram-based portion for a selected day and remove entries.
 - Describe meals in natural language to estimate saved-food portions and macros before logging.
@@ -49,6 +50,7 @@ The app is available at `http://localhost:8501`. For a different backend address
 - Save personal weight (kg) and height (cm) in the sidebar.
 - Get portion-sized, high-protein food picks that fit remaining calorie and protein goals.
 - Review a seven-day calorie trend with average intake, goal-range days, and daily macros.
+- Compare daily calories with the goal and view estimated calorie contributions from protein, carbohydrates, and fat.
 - Remove foods that have never been used in a meal log.
 - Download the seven-day nutrition trend as a CSV report.
 - Set a calorie budget for any seven-day period and track it in weekly insights.

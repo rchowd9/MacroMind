@@ -356,20 +356,34 @@ with foods_tab:
     st.subheader("Food library")
     st.caption("Nutrition values are per 100 g. Add or adjust foods to match your own labels.")
     if foods:
-        food_rows = [
-                {
-                    "Food": food["name"],
-                    "Calories": food["calories_per_100g"],
-                    "Protein (g)": food["protein_per_100g"],
-                    "Carbs (g)": food["carbs_per_100g"],
-                    "Fat (g)": food["fats_per_100g"],
-                    "Fiber (g)": food["fiber_per_100g"],
-                    "Sugar (g)": food["sugar_per_100g"],
-                    "Sodium (mg)": food["sodium_mg_per_100g"],
-                }
-                for food in foods
-            ]
-        st.dataframe(food_rows, hide_index=True, use_container_width=True)
+        for row_start in range(0, len(foods), 3):
+            food_columns = st.columns(3)
+            for column, food in zip(food_columns, foods[row_start : row_start + 3]):
+                with column:
+                    with st.container(border=True):
+                        st.markdown(f"#### {food['name']}")
+                        st.metric(
+                            "Calories per 100 g",
+                            f"{food['calories_per_100g']:,.0f} kcal",
+                        )
+                        protein_col, carbs_col, fats_col = st.columns(3)
+                        protein_col.metric(
+                            "Protein",
+                            f"{food['protein_per_100g']:.1f} g",
+                        )
+                        carbs_col.metric(
+                            "Carbs",
+                            f"{food['carbs_per_100g']:.1f} g",
+                        )
+                        fats_col.metric(
+                            "Fat",
+                            f"{food['fats_per_100g']:.1f} g",
+                        )
+                        st.caption(
+                            f"Fiber {food['fiber_per_100g']:.1f} g · "
+                            f"Sugar {food['sugar_per_100g']:.1f} g · "
+                            f"Sodium {food['sodium_mg_per_100g']:.0f} mg"
+                        )
         st.subheader("Remove a food")
         removable_foods = {
             food["name"]: food
@@ -667,6 +681,25 @@ with recipes_tab:
         st.info("No recipes saved for this profile yet.")
 
 with insights_tab:
+    st.subheader(f"Daily calories and macros for {selected_date:%B %d}")
+    daily_calorie_rows = [
+        {"Measure": "Consumed", "Calories": calories},
+        {"Measure": "Goal", "Calories": goal["calorie_goal"]},
+    ]
+    macro_calorie_rows = [
+        {"Macro": "Protein", "Calories": protein * 4},
+        {"Macro": "Carbohydrates", "Calories": carbs * 4},
+        {"Macro": "Fat", "Calories": fats * 9},
+    ]
+    calorie_chart_col, macro_chart_col = st.columns(2)
+    with calorie_chart_col:
+        st.caption("Calories consumed compared with your daily goal")
+        st.bar_chart(daily_calorie_rows, x="Measure", y="Calories")
+    with macro_chart_col:
+        st.caption("Estimated calories by macro (protein/carbs: 4 kcal/g; fat: 9 kcal/g)")
+        st.bar_chart(macro_calorie_rows, x="Macro", y="Calories")
+
+    st.divider()
     st.subheader(f"Seven-day nutrition trend through {selected_date:%B %d}")
     daily_totals = {
         (week_start + timedelta(days=offset)).isoformat(): {
