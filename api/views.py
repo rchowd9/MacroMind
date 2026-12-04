@@ -182,15 +182,22 @@ def foods(request: HttpRequest) -> JsonResponse:
         name = data.get("name")
         if not isinstance(name, str) or not name.strip():
             raise ValueError("name is required.")
+        serving_label = str(data.get("serving_label", "")).strip()
+        raw_serving_size = data.get("serving_size_grams")
+        serving_size = (
+            decimal_value(data, "serving_size_grams", minimum=Decimal("0.01"))
+            if raw_serving_size not in (None, "")
+            else None
+        )
+        if bool(serving_label) != (serving_size is not None):
+            raise ValueError(
+                "serving_label and serving_size_grams must be provided together."
+            )
         food = Food.objects.create(
             profile=profile,
             name=name.strip(),
-            serving_label=str(data.get("serving_label", "")).strip(),
-            serving_size_grams=(
-                decimal_value(data, "serving_size_grams", minimum=Decimal("0.01"))
-                if data.get("serving_size_grams") not in (None, "")
-                else None
-            ),
+            serving_label=serving_label,
+            serving_size_grams=serving_size,
             calories_per_100g=decimal_value(data, "calories_per_100g"),
             protein_per_100g=decimal_value(data, "protein_per_100g"),
             carbs_per_100g=decimal_value(data, "carbs_per_100g"),
