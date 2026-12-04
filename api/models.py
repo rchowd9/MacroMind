@@ -17,6 +17,14 @@ class UserProfile(models.Model):
 class Food(models.Model):
     profile = models.ForeignKey(UserProfile, on_delete=models.CASCADE, related_name="foods")
     name = models.CharField(max_length=120)
+    serving_label = models.CharField(max_length=50, blank=True, default="")
+    serving_size_grams = models.DecimalField(
+        max_digits=8,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(0.01)],
+    )
     calories_per_100g = models.DecimalField(max_digits=7, decimal_places=2, validators=[MinValueValidator(0)])
     protein_per_100g = models.DecimalField(max_digits=6, decimal_places=2, validators=[MinValueValidator(0)])
     carbs_per_100g = models.DecimalField(max_digits=6, decimal_places=2, validators=[MinValueValidator(0)])

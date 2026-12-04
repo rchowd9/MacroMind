@@ -43,6 +43,8 @@ class MacroMindAPITests(TestCase):
             data=json.dumps(
                 {
                     "name": "Apple",
+                    "serving_label": "1 medium apple",
+                    "serving_size_grams": 182,
                     "calories_per_100g": 52,
                     "protein_per_100g": 0.3,
                     "carbs_per_100g": 13.8,
@@ -56,6 +58,8 @@ class MacroMindAPITests(TestCase):
         )
         self.assertEqual(response.status_code, 201)
         self.assertEqual(response.json()["name"], "Apple")
+        self.assertEqual(response.json()["serving_label"], "1 medium apple")
+        self.assertEqual(response.json()["serving_size_grams"], 182)
         self.assertEqual(response.json()["fiber_per_100g"], 2.4)
         self.assertEqual(response.json()["sugar_per_100g"], 10.4)
         self.assertEqual(response.json()["sodium_mg_per_100g"], 1)

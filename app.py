@@ -309,7 +309,41 @@ with log_tab:
         food_options = {food["name"]: food for food in foods}
         with st.form("log_food_form"):
             food_name = st.selectbox("Food", list(food_options))
-            quantity = st.number_input("Amount (grams)", min_value=1.0, max_value=5000.0, value=100.0, step=10.0)
+            selected_food = food_options[food_name]
+            if selected_food["serving_label"] and selected_food["serving_size_grams"]:
+                serving_label = selected_food["serving_label"]
+                serving_size_grams = selected_food["serving_size_grams"]
+                portion_mode = st.radio(
+                    "Portion",
+                    options=["Serving", "Grams"],
+                    horizontal=True,
+                )
+                if portion_mode == "Serving":
+                    serving_count = st.number_input(
+                        f"{serving_label} servings",
+                        min_value=0.25,
+                        max_value=100.0,
+                        value=1.0,
+                        step=0.25,
+                    )
+                    quantity = serving_count * serving_size_grams
+                    st.caption(f"{serving_count:g} x {serving_label} = {quantity:g} g")
+                else:
+                    quantity = st.number_input(
+                        "Amount (grams)",
+                        min_value=1.0,
+                        max_value=5000.0,
+                        value=float(serving_size_grams),
+                        step=10.0,
+                    )
+            else:
+                quantity = st.number_input(
+                    "Amount (grams)",
+                    min_value=1.0,
+                    max_value=5000.0,
+                    value=100.0,
+                    step=10.0,
+                )
             add_meal = st.form_submit_button("Add to daily log", type="primary")
         if add_meal:
             try:
@@ -324,6 +358,18 @@ with log_tab:
     st.subheader("Add a food")
     with st.form("create_food_form", clear_on_submit=True):
         new_name = st.text_input("Food name")
+        serving_label_col, serving_grams_col = st.columns(2)
+        new_serving_label = serving_label_col.text_input(
+            "Serving label (optional)",
+            placeholder="e.g. 1 cup, 1 banana",
+        )
+        new_serving_grams = serving_grams_col.number_input(
+            "Serving size (grams)",
+            min_value=0.0,
+            max_value=5000.0,
+            value=0.0,
+            step=1.0,
+        )
         food_col1, food_col2 = st.columns(2)
         new_calories = food_col1.number_input("Calories per 100 g", min_value=0.0, max_value=1000.0, value=100.0, step=1.0)
         new_protein = food_col2.number_input("Protein per 100 g (g)", min_value=0.0, max_value=100.0, value=5.0, step=0.5)
@@ -338,6 +384,10 @@ with log_tab:
             api.create_food(
                 {
                     "name": new_name,
+                    "serving_label": new_serving_label,
+                    "serving_size_grams": (
+                        new_serving_grams if new_serving_grams > 0 else None
+                    ),
                     "calories_per_100g": new_calories,
                     "protein_per_100g": new_protein,
                     "carbs_per_100g": new_carbs,
@@ -362,6 +412,11 @@ with foods_tab:
                 with column:
                     with st.container(border=True):
                         st.markdown(f"#### {food['name']}")
+                        if food["serving_label"] and food["serving_size_grams"]:
+                            st.caption(
+                                f"{food['serving_label']} = "
+                                f"{food['serving_size_grams']:g} g"
+                            )
                         st.metric(
                             "Calories per 100 g",
                             f"{food['calories_per_100g']:,.0f} kcal",

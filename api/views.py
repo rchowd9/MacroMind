@@ -93,6 +93,12 @@ def food_data(food: Food) -> dict[str, Any]:
     return {
         "id": food.id,
         "name": food.name,
+        "serving_label": food.serving_label,
+        "serving_size_grams": (
+            float(food.serving_size_grams)
+            if food.serving_size_grams is not None
+            else None
+        ),
         "calories_per_100g": float(food.calories_per_100g),
         "protein_per_100g": float(food.protein_per_100g),
         "carbs_per_100g": float(food.carbs_per_100g),
@@ -179,6 +185,12 @@ def foods(request: HttpRequest) -> JsonResponse:
         food = Food.objects.create(
             profile=profile,
             name=name.strip(),
+            serving_label=str(data.get("serving_label", "")).strip(),
+            serving_size_grams=(
+                decimal_value(data, "serving_size_grams", minimum=Decimal("0.01"))
+                if data.get("serving_size_grams") not in (None, "")
+                else None
+            ),
             calories_per_100g=decimal_value(data, "calories_per_100g"),
             protein_per_100g=decimal_value(data, "protein_per_100g"),
             carbs_per_100g=decimal_value(data, "carbs_per_100g"),
