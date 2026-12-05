@@ -11,6 +11,7 @@ from django.http import HttpRequest, JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 
 from api.models import (
+    BodyMeasurement,
     Food,
     Goal,
     MealEntry,
@@ -20,6 +21,8 @@ from api.models import (
     RecipeIngredient,
     UserProfile,
     WeeklyCalorieGoal,
+    WaterEntry,
+    WorkoutEntry,
 )
 
 
@@ -165,6 +168,92 @@ def decimal_value(data: dict[str, Any], field: str, *, minimum: Decimal = Decima
     if not value.is_finite() or value < minimum:
         raise ValueError(f"{field} must be at least {minimum}.")
     return value
+
+
+def integer_value(
+    data: dict[str, Any],
+    field: str,
+    *,
+    minimum: int = 1,
+    maximum: int | None = None,
+    optional: bool = False,
+) -> int | None:
+    raw_value = data.get(field) if optional else data.get(field, object())
+    if optional and raw_value in (None, ""):
+        return None
+    if isinstance(raw_value, bool) or not str(raw_value).isdigit():
+        raise ValueError(f"{field} must be a whole number.")
+    value = int(raw_value)
+    if value < minimum or (maximum is not None and value > maximum):
+        bound = f"between {minimum} and {maximum}" if maximum is not None else f"at least {minimum}"
+        raise ValueError(f"{field} must be {bound}.")
+    return value
+
+
+def date_range(request: HttpRequest) -> tuple[date, date] | JsonResponse:
+    if "start_date" in request.GET or "end_date" in request.GET:
+        raw_start = request.GET.get("start_date", "")
+        raw_end = request.GET.get("end_date", "")
+        if not raw_start or not raw_end:
+            return JsonResponse(
+                {"error": "Both start_date and end_date are required."}, status=400
+            )
+        try:
+            start_date = date.fromisoformat(raw_start)
+            end_date = date.fromisoformat(raw_end)
+        except ValueError:
+            return JsonResponse(
+                {"error": "start_date and end_date must use YYYY-MM-DD format."},
+                status=400,
+            )
+        if start_date > end_date:
+            return JsonResponse(
+                {"error": "start_date must be on or before end_date."}, status=400
+            )
+        return start_date, end_date
+
+    raw_date = request.GET.get("date", date.today().isoformat())
+    try:
+        tracking_date = date.fromisoformat(raw_date)
+    except ValueError:
+        return JsonResponse({"error": "date must use YYYY-MM-DD format."}, status=400)
+    return tracking_date, tracking_date
+
+
+def water_entry_data(entry: WaterEntry) -> dict[str, Any]:
+    return {
+        "id": entry.id,
+        "date": entry.date.isoformat(),
+        "amount_ml": entry.amount_ml,
+        "created_at": entry.created_at.isoformat(),
+    }
+
+
+def workout_data(workout: WorkoutEntry) -> dict[str, Any]:
+    return {
+        "id": workout.id,
+        "date": workout.date.isoformat(),
+        "name": workout.name,
+        "duration_minutes": workout.duration_minutes,
+        "calories_burned": workout.calories_burned,
+        "notes": workout.notes,
+        "created_at": workout.created_at.isoformat(),
+    }
+
+
+def body_measurement_data(measurement: BodyMeasurement) -> dict[str, Any]:
+    return {
+        "id": measurement.id,
+        "date": measurement.date.isoformat(),
+        "weight_kg": float(measurement.weight_kg),
+        "waist_cm": float(measurement.waist_cm) if measurement.waist_cm is not None else None,
+        "body_fat_percentage": (
+            float(measurement.body_fat_percentage)
+            if measurement.body_fat_percentage is not None
+            else None
+        ),
+        "notes": measurement.notes,
+    }
 
 
 @api_endpoint
