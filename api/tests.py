@@ -3,6 +3,7 @@ import json
 from django.test import TestCase, override_settings
 
 from api.models import (
+    BodyMeasurement,
     Food,
     MealEntry,
     MealTemplate,
@@ -10,6 +11,8 @@ from api.models import (
     Recipe,
     RecipeIngredient,
     UserProfile,
+    WaterEntry,
+    WorkoutEntry,
 )
 from services.meal_parser import parse_meal_description
 from services.recommendation_service import recommend_protein_foods
@@ -273,6 +276,115 @@ class MacroMindAPITests(TestCase):
             self.client.get("/api/profile/").json()["weight_kg"],
             payload["weight_kg"],
         )
+
+    def test_log_and_list_water_entries_by_profile_and_date(self) -> None:
+        response = self.client.post(
+            "/api/water/",
+            data=json.dumps({"amount_ml": 350, "date": "2026-11-09"}),
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 201)
+        entry_id = response.json()["id"]
+        self.assertEqual(response.json()["amount_ml"], 350)
+        self.assertEqual(
+            len(self.client.get("/api/water/?date=2026-11-09").json()), 1
+        )
+        self.assertEqual(
+            len(self.client.get("/api/water/?date=2026-11-10").json()), 0
+        )
+
+        other_profile = UserProfile.objects.create(name="Water test profile")
+        self.assertEqual(
+            len(
+                self.client.get(
+                    f"/api/water/?date=2026-11-09&profile_id={other_profile.id}"
+                ).json()
+            ),
+            0,
+        )
+        self.assertEqual(
+            self.client.delete(
+                f"/api/water/{entry_id}/?profile_id={other_profile.id}"
+            ).status_code,
+            404,
+        )
+
+        response = self.client.post(
+            "/api/water/",
+            data=json.dumps({"amount_ml": 0, "date": "2026-11-09"}),
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(self.client.delete(f"/api/water/{entry_id}/").status_code, 204)
+
+    def test_log_workout_and_filter_by_date(self) -> None:
+        payload = {
+            "name": "Cycling",
+            "duration_minutes": 45,
+            "calories_burned": 300,
+            "notes": "Easy pace",
+            "date": "2026-11-09",
+        }
+        response = self.client.post(
+            "/api/workouts/", data=json.dumps(payload), content_type="application/json"
+        )
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.json()["duration_minutes"], 45)
+        self.assertEqual(response.json()["calories_burned"], 300)
+        self.assertEqual(len(self.client.get("/api/workouts/?date=2026-11-09").json()), 1)
+        self.assertEqual(len(self.client.get("/api/workouts/?date=2026-11-10").json()), 0)
+
+        payload["duration_minutes"] = 0
+        response = self.client.post(
+            "/api/workouts/", data=json.dumps(payload), content_type="application/json"
+        )
+        self.assertEqual(response.status_code, 400)
+
+        workout = WorkoutEntry.objects.get(name="Cycling")
+        self.assertEqual(
+            self.client.delete(f"/api/workouts/{workout.id}/").status_code, 204
+        )
+
+    def test_record_body_measurements_and_filter_date_range(self) -> None:
+        payload = {
+            "weight_kg": 72.4,
+            "waist_cm": 84.5,
+            "body_fat_percentage": 20.2,
+            "notes": "Morning measurement",
+            "date": "2026-11-09",
+        }
+        response = self.client.post(
+            "/api/body-measurements/",
+            data=json.dumps(payload),
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 201)
+        measurement_id = response.json()["id"]
+        self.assertEqual(response.json()["weight_kg"], 72.4)
+        self.assertEqual(response.json()["waist_cm"], 84.5)
+        self.assertEqual(
+            len(
+                self.client.get(
+                    "/api/body-measurements/?start_date=2026-11-09&end_date=2026-11-10"
+                ).json()
+            ),
+            1,
+        )
+
+        payload["body_fat_percentage"] = 101
+        response = self.client.post(
+            "/api/body-measurements/",
+            data=json.dumps(payload),
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(
+            self.client.delete(
+                f"/api/body-measurements/{measurement_id}/"
+            ).status_code,
+            204,
+        )
+        self.assertFalse(BodyMeasurement.objects.exists())
 
     def test_reject_invalid_personal_measurements(self) -> None:
         for payload in (

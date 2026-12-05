@@ -55,7 +55,9 @@ The app is available at `http://localhost:8501`. For a different backend address
 - Download the seven-day nutrition trend as a CSV report.
 - Set a calorie budget for any seven-day period and track it in weekly insights.
 - Build reusable meal templates from saved foods and apply them to a tracking date.
-- Store data in Django's SQLite database.
+- Log water intake and workouts, including duration and optional calorie estimates.
+- Save dated weight, waist, and body-fat measurements and view a 30-day weight trend.
+- Store profile-scoped nutrition and wellness records in Django's SQLite database.
 
 ## API
 
@@ -79,6 +81,14 @@ Meal descriptions are parsed locally against foods in the food library. Serving 
 | GET, POST | `/api/recipes/` | List or create recipes and ingredient lists |
 | POST | `/api/recipes/<id>/log/` | Log a recipe serving count for a date |
 | DELETE | `/api/recipes/<id>/` | Remove a recipe |
+| GET, POST | `/api/water/` | List daily water entries or log an amount in mL |
+| DELETE | `/api/water/<id>/` | Remove a water entry |
+| GET, POST | `/api/workouts/` | List workouts for a date or log a workout |
+| DELETE | `/api/workouts/<id>/` | Remove a workout |
+| GET, POST | `/api/body-measurements/` | List measurements for a date range or record weight, waist, and body-fat data |
+| DELETE | `/api/body-measurements/<id>/` | Remove a body measurement |
+
+Water, workout, and body-measurement list routes accept `?date=YYYY-MM-DD`; the workout and measurement routes also accept `?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD`. All tracking records are isolated by the active profile.
 
 ## Deployment
 
