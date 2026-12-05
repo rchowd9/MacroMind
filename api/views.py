@@ -3,7 +3,7 @@ import json
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from functools import wraps
-from typing import Any, Callable, overload
+from typing import Any, Callable, Literal, overload
 
 from django.conf import settings
 from django.db import IntegrityError, transaction
@@ -170,6 +170,28 @@ def decimal_value(data: dict[str, Any], field: str, *, minimum: Decimal = Decima
     return value
 
 
+@overload
+def integer_value(
+    data: dict[str, Any],
+    field: str,
+    *,
+    minimum: int = 1,
+    maximum: int | None = None,
+    optional: Literal[False] = False,
+) -> int: ...
+
+
+@overload
+def integer_value(
+    data: dict[str, Any],
+    field: str,
+    *,
+    minimum: int = 1,
+    maximum: int | None = None,
+    optional: Literal[True],
+) -> int | None: ...
+
+
 def integer_value(
     data: dict[str, Any],
     field: str,
@@ -178,7 +200,13 @@ def integer_value(
     maximum: int | None = None,
     optional: bool = False,
 ) -> int | None:
-    raw_value = data.get(field) if optional else data.get(field, object())
+    if optional:
+        raw_value = data.get(field)
+    else:
+        try:
+            raw_value = data[field]
+        except KeyError as error:
+            raise ValueError(f"{field} is required.") from error
     if optional and raw_value in (None, ""):
         return None
     if isinstance(raw_value, bool) or not str(raw_value).isdigit():
