@@ -20,7 +20,7 @@ def setting(name: str, default: str = "") -> str:
 
 st.set_page_config(page_title="MacroMind", page_icon="🥗", layout="wide")
 st.title("MacroMind")
-st.caption("Track what you eat, understand your macros, and work toward your daily goal.")
+st.caption("Track nutrition, activity, hydration, and health progress in one place.")
 
 api = MacroMindAPI(
     base_url=setting("MACROMIND_API_URL", "http://127.0.0.1:8000"),
@@ -135,6 +135,11 @@ try:
     weekly_meals = api.list_meals_between(week_start, selected_date)
     meal_templates = api.list_meal_templates()
     recipes = api.list_recipes()
+    water_entries = api.list_water_entries(selected_date)
+    workouts = api.list_workouts(selected_date)
+    body_measurements = api.list_body_measurements(
+        selected_date - timedelta(days=29), selected_date
+    )
     weekly_goal = api.get_weekly_calorie_goal(week_start)
 except APIError as error:
     st.error(f"Could not load MacroMind data: {error}")
@@ -214,7 +219,7 @@ fiber_col.metric("Fiber", f"{fiber:.1f} g")
 sugar_col.metric("Sugar", f"{sugar:.1f} g")
 sodium_col.metric("Sodium", f"{sodium_mg:,.0f} mg")
 
-log_tab, foods_tab, meals_tab, templates_tab, recipes_tab, insights_tab = st.tabs(
+log_tab, foods_tab, meals_tab, templates_tab, recipes_tab, insights_tab, activity_tab = st.tabs(
     [
         "Log food",
         "Food library",
@@ -222,6 +227,7 @@ log_tab, foods_tab, meals_tab, templates_tab, recipes_tab, insights_tab = st.tab
         "Meal templates",
         "Recipes",
         "Weekly insights",
+        "Health & activity",
     ]
 )
 
@@ -834,3 +840,164 @@ with insights_tab:
         file_name=f"macromind_nutrition_{week_start.isoformat()}_{selected_date.isoformat()}.csv",
         mime="text/csv",
     )
+
+with activity_tab:
+    st.subheader(f"Health and activity for {selected_date:%B %d, %Y}")
+
+    st.markdown("#### Hydration")
+    total_water_ml = sum(entry["amount_ml"] for entry in water_entries)
+    water_metric_col, water_form_col = st.columns([1, 2])
+    water_metric_col.metric(
+        "Water logged",
+        f"{total_water_ml / 1000:.2f} L",
+        f"{total_water_ml:,} mL",
+    )
+    with water_form_col.form("water_entry_form", clear_on_submit=True):
+        amount_ml = st.number_input(
+            "Amount (mL)", min_value=1, max_value=10000, value=250, step=250
+        )
+        log_water = st.form_submit_button("Log water", type="primary")
+    if log_water:
+        try:
+            api.create_water_entry(int(amount_ml), selected_date)
+            st.success(f"Logged {amount_ml:,} mL of water.")
+            st.rerun()
+        except APIError as error:
+            st.error(f"Could not log water: {error}")
+    if water_entries:
+        for entry in water_entries:
+            entry_col, action_col = st.columns([4, 1])
+            entry_col.caption(f"{entry['amount_ml']:,} mL")
+            if action_col.button("Remove", key=f"remove_water_{entry['id']}"):
+                try:
+                    api.delete_water_entry(entry["id"])
+                    st.rerun()
+                except APIError as error:
+                    st.error(f"Could not remove water entry: {error}")
+    else:
+        st.caption("No water logged for this day yet.")
+
+    st.divider()
+    st.markdown("#### Workouts")
+    with st.form("workout_form", clear_on_submit=True):
+        workout_name = st.text_input("Activity", placeholder="e.g. Strength training")
+        workout_duration = st.number_input(
+            "Duration (minutes)", min_value=1, max_value=1440, value=30, step=5
+        )
+        workout_calories = st.number_input(
+            "Estimated calories burned (optional)",
+            min_value=0,
+            max_value=10000,
+            value=0,
+            step=25,
+        )
+        workout_notes = st.text_area("Notes (optional)")
+        log_workout = st.form_submit_button("Save workout", type="primary")
+    if log_workout:
+        try:
+            api.create_workout(
+                {
+                    "name": workout_name,
+                    "duration_minutes": int(workout_duration),
+                    "calories_burned": (
+                        int(workout_calories) if workout_calories > 0 else None
+                    ),
+                    "notes": workout_notes,
+                    "date": selected_date.isoformat(),
+                }
+            )
+            st.success(f"Saved {workout_name}.")
+            st.rerun()
+        except APIError as error:
+            st.error(f"Could not save workout: {error}")
+    if workouts:
+        for workout in workouts:
+            workout_col, action_col = st.columns([5, 1])
+            workout_col.markdown(
+                f"**{workout['name']}** · {workout['duration_minutes']} min"
+            )
+            details = []
+            if workout["calories_burned"] is not None:
+                details.append(f"~{workout['calories_burned']} kcal")
+            if workout["notes"]:
+                details.append(workout["notes"])
+            if details:
+                workout_col.caption(" · ".join(details))
+            if action_col.button("Remove", key=f"remove_workout_{workout['id']}"):
+                try:
+                    api.delete_workout(workout["id"])
+                    st.rerun()
+                except APIError as error:
+                    st.error(f"Could not remove workout: {error}")
+    else:
+        st.caption("No workouts logged for this day yet.")
+
+    st.divider()
+    st.markdown("#### Body measurements")
+    st.caption("Record weight over time, plus optional waist and body-fat measurements.")
+    latest_weight = (
+        body_measurements[0]["weight_kg"]
+        if body_measurements
+        else profile["weight_kg"] or 70.0
+    )
+    with st.form("body_measurement_form", clear_on_submit=True):
+        measurement_weight = st.number_input(
+            "Weight (kg)", min_value=0.1, max_value=500.0, value=float(latest_weight), step=0.1
+        )
+        waist_col, body_fat_col = st.columns(2)
+        measurement_waist = waist_col.number_input(
+            "Waist (cm, optional)", min_value=0.0, max_value=300.0, value=0.0, step=0.5
+        )
+        measurement_body_fat = body_fat_col.number_input(
+            "Body fat % (optional)", min_value=0.0, max_value=100.0, value=0.0, step=0.5
+        )
+        measurement_notes = st.text_input("Notes (optional)")
+        save_measurement = st.form_submit_button("Save measurement", type="primary")
+    if save_measurement:
+        try:
+            api.create_body_measurement(
+                {
+                    "weight_kg": measurement_weight,
+                    "waist_cm": measurement_waist if measurement_waist > 0 else None,
+                    "body_fat_percentage": (
+                        measurement_body_fat if measurement_body_fat > 0 else None
+                    ),
+                    "notes": measurement_notes,
+                    "date": selected_date.isoformat(),
+                }
+            )
+            st.success("Body measurement saved.")
+            st.rerun()
+        except APIError as error:
+            st.error(f"Could not save measurement: {error}")
+
+    if body_measurements:
+        chart_rows = [
+            {"Date": item["date"], "Weight (kg)": item["weight_kg"]}
+            for item in reversed(body_measurements)
+        ]
+        st.line_chart(chart_rows, x="Date", y="Weight (kg)")
+        st.caption("Measurement history (last 30 days)")
+        for measurement in body_measurements:
+            measure_col, details_col, action_col = st.columns([2, 4, 1])
+            measure_col.markdown(
+                f"**{measurement['date']}** · {measurement['weight_kg']:.1f} kg"
+            )
+            details = []
+            if measurement["waist_cm"] is not None:
+                details.append(f"Waist {measurement['waist_cm']:.1f} cm")
+            if measurement["body_fat_percentage"] is not None:
+                details.append(f"Body fat {measurement['body_fat_percentage']:.1f}%")
+            if measurement["notes"]:
+                details.append(measurement["notes"])
+            details_col.caption(" · ".join(details) if details else "No additional details")
+            if action_col.button(
+                "Remove", key=f"remove_measurement_{measurement['id']}"
+            ):
+                try:
+                    api.delete_body_measurement(measurement["id"])
+                    st.rerun()
+                except APIError as error:
+                    st.error(f"Could not remove measurement: {error}")
+    else:
+        st.caption("No body measurements recorded in this 30-day period.")
