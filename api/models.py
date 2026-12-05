@@ -1,4 +1,4 @@
-from django.core.validators import MinValueValidator
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 
 
@@ -155,3 +155,55 @@ class RecipeIngredient(models.Model):
 
     class Meta:
         ordering = ["id"]
+
+
+class WaterEntry(models.Model):
+    profile = models.ForeignKey(UserProfile, on_delete=models.CASCADE, related_name="water_entries")
+    amount_ml = models.PositiveIntegerField(validators=[MinValueValidator(1)])
+    date = models.DateField(db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at", "id"]
+
+
+class WorkoutEntry(models.Model):
+    profile = models.ForeignKey(UserProfile, on_delete=models.CASCADE, related_name="workouts")
+    name = models.CharField(max_length=120)
+    duration_minutes = models.PositiveSmallIntegerField(validators=[MinValueValidator(1)])
+    calories_burned = models.PositiveIntegerField(null=True, blank=True)
+    notes = models.TextField(blank=True)
+    date = models.DateField(db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-date", "created_at", "id"]
+
+
+class BodyMeasurement(models.Model):
+    profile = models.ForeignKey(UserProfile, on_delete=models.CASCADE, related_name="measurements")
+    weight_kg = models.DecimalField(
+        max_digits=6,
+        decimal_places=2,
+        validators=[MinValueValidator(0.01)],
+    )
+    waist_cm = models.DecimalField(
+        max_digits=6,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(0.01)],
+    )
+    body_fat_percentage = models.DecimalField(
+        max_digits=5,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(0), MaxValueValidator(100)],
+    )
+    date = models.DateField(db_index=True)
+    notes = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-date", "-created_at", "-id"]
