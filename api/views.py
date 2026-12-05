@@ -809,3 +809,190 @@ def meal_template_detail(request: HttpRequest, template_id: int) -> JsonResponse
         return JsonResponse({"error": "Meal template not found."}, status=404)
     template.delete()
     return JsonResponse({}, status=204)
+
+
+@api_endpoint
+def water_entries(request: HttpRequest) -> JsonResponse:
+    profile = request_profile(request)
+    if request.method == "GET":
+        date_bounds = date_range(request)
+        if isinstance(date_bounds, JsonResponse):
+            return date_bounds
+        return JsonResponse(
+            [
+                water_entry_data(entry)
+                for entry in WaterEntry.objects.filter(
+                    profile=profile, date__range=date_bounds
+                )
+            ],
+            safe=False,
+        )
+    if request.method != "POST":
+        return JsonResponse({"error": "Method not allowed."}, status=405)
+    try:
+        data = parse_body(request)
+        amount_ml = integer_value(data, "amount_ml")
+        tracking_date = date.fromisoformat(str(data["date"]))
+        entry = WaterEntry.objects.create(
+            profile=profile,
+            amount_ml=amount_ml,
+            date=tracking_date,
+        )
+    except (KeyError, TypeError, ValueError) as error:
+        message = str(error) if str(error) else "Provide a valid date and positive amount_ml."
+        return JsonResponse({"error": message}, status=400)
+    return JsonResponse(water_entry_data(entry), status=201)
+
+
+@api_endpoint
+def water_entry_detail(request: HttpRequest, entry_id: int) -> JsonResponse:
+    if request.method != "DELETE":
+        return JsonResponse({"error": "Method not allowed."}, status=405)
+    try:
+        entry = WaterEntry.objects.get(
+            pk=entry_id, profile=request_profile(request)
+        )
+    except WaterEntry.DoesNotExist:
+        return JsonResponse({"error": "Water entry not found."}, status=404)
+    entry.delete()
+    return JsonResponse({}, status=204)
+
+
+@api_endpoint
+def workouts(request: HttpRequest) -> JsonResponse:
+    profile = request_profile(request)
+    if request.method == "GET":
+        date_bounds = date_range(request)
+        if isinstance(date_bounds, JsonResponse):
+            return date_bounds
+        return JsonResponse(
+            [
+                workout_data(workout)
+                for workout in WorkoutEntry.objects.filter(
+                    profile=profile, date__range=date_bounds
+                )
+            ],
+            safe=False,
+        )
+    if request.method != "POST":
+        return JsonResponse({"error": "Method not allowed."}, status=405)
+    try:
+        data = parse_body(request)
+        name = data.get("name")
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError("name is required.")
+        duration_minutes = integer_value(
+            data, "duration_minutes", maximum=1440
+        )
+        calories_burned = integer_value(
+            data,
+            "calories_burned",
+            minimum=0,
+            maximum=10000,
+            optional=True,
+        )
+        notes = data.get("notes", "")
+        if not isinstance(notes, str):
+            raise ValueError("notes must be text.")
+        tracking_date = date.fromisoformat(str(data["date"]))
+        workout = WorkoutEntry.objects.create(
+            profile=profile,
+            name=name.strip(),
+            duration_minutes=duration_minutes,
+            calories_burned=calories_burned,
+            notes=notes.strip(),
+            date=tracking_date,
+        )
+    except (KeyError, TypeError, ValueError) as error:
+        message = str(error) if str(error) else "Provide valid workout details."
+        return JsonResponse({"error": message}, status=400)
+    return JsonResponse(workout_data(workout), status=201)
+
+
+@api_endpoint
+def workout_detail(request: HttpRequest, workout_id: int) -> JsonResponse:
+    if request.method != "DELETE":
+        return JsonResponse({"error": "Method not allowed."}, status=405)
+    try:
+        workout = WorkoutEntry.objects.get(
+            pk=workout_id, profile=request_profile(request)
+        )
+    except WorkoutEntry.DoesNotExist:
+        return JsonResponse({"error": "Workout not found."}, status=404)
+    workout.delete()
+    return JsonResponse({}, status=204)
+
+
+@api_endpoint
+def body_measurements(request: HttpRequest) -> JsonResponse:
+    profile = request_profile(request)
+    if request.method == "GET":
+        date_bounds = date_range(request)
+        if isinstance(date_bounds, JsonResponse):
+            return date_bounds
+        return JsonResponse(
+            [
+                body_measurement_data(measurement)
+                for measurement in BodyMeasurement.objects.filter(
+                    profile=profile, date__range=date_bounds
+                )
+            ],
+            safe=False,
+        )
+    if request.method != "POST":
+        return JsonResponse({"error": "Method not allowed."}, status=405)
+    try:
+        data = parse_body(request)
+        weight_kg = decimal_value(data, "weight_kg", minimum=Decimal("0.01"))
+        if weight_kg > Decimal("500"):
+            raise ValueError("weight_kg must be at most 500.")
+
+        raw_waist = data.get("waist_cm")
+        waist_cm = (
+            decimal_value(data, "waist_cm", minimum=Decimal("0.01"))
+            if raw_waist not in (None, "")
+            else None
+        )
+        if waist_cm is not None and waist_cm > Decimal("300"):
+            raise ValueError("waist_cm must be at most 300.")
+
+        raw_body_fat = data.get("body_fat_percentage")
+        body_fat = (
+            decimal_value(data, "body_fat_percentage")
+            if raw_body_fat not in (None, "")
+            else None
+        )
+        if body_fat is not None and body_fat > Decimal("100"):
+            raise ValueError("body_fat_percentage must be at most 100.")
+        notes = data.get("notes", "")
+        if not isinstance(notes, str):
+            raise ValueError("notes must be text.")
+        tracking_date = date.fromisoformat(str(data["date"]))
+        measurement = BodyMeasurement.objects.create(
+            profile=profile,
+            weight_kg=weight_kg,
+            waist_cm=waist_cm,
+            body_fat_percentage=body_fat,
+            notes=notes.strip(),
+            date=tracking_date,
+        )
+    except (KeyError, TypeError, ValueError) as error:
+        message = str(error) if str(error) else "Provide valid measurement details."
+        return JsonResponse({"error": message}, status=400)
+    return JsonResponse(body_measurement_data(measurement), status=201)
+
+
+@api_endpoint
+def body_measurement_detail(
+    request: HttpRequest, measurement_id: int
+) -> JsonResponse:
+    if request.method != "DELETE":
+        return JsonResponse({"error": "Method not allowed."}, status=405)
+    try:
+        measurement = BodyMeasurement.objects.get(
+            pk=measurement_id, profile=request_profile(request)
+        )
+    except BodyMeasurement.DoesNotExist:
+        return JsonResponse({"error": "Body measurement not found."}, status=404)
+    measurement.delete()
+    return JsonResponse({}, status=204)

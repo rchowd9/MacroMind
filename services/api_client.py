@@ -81,6 +81,52 @@ class MacroMindAPI:
     def delete_meal(self, meal_id: int) -> None:
         self._request("DELETE", f"/api/meals/{meal_id}/")
 
+    def list_water_entries(self, tracking_date: date) -> list[dict[str, Any]]:
+        return self._request(
+            "GET", "/api/water/", params={"date": tracking_date.isoformat()}
+        )
+
+    def create_water_entry(self, amount_ml: int, tracking_date: date) -> dict[str, Any]:
+        return self._request(
+            "POST",
+            "/api/water/",
+            json={"amount_ml": amount_ml, "date": tracking_date.isoformat()},
+        )
+
+    def delete_water_entry(self, entry_id: int) -> None:
+        self._request("DELETE", f"/api/water/{entry_id}/")
+
+    def list_workouts(self, tracking_date: date) -> list[dict[str, Any]]:
+        return self._request(
+            "GET", "/api/workouts/", params={"date": tracking_date.isoformat()}
+        )
+
+    def create_workout(self, workout: dict[str, Any]) -> dict[str, Any]:
+        return self._request("POST", "/api/workouts/", json=workout)
+
+    def delete_workout(self, workout_id: int) -> None:
+        self._request("DELETE", f"/api/workouts/{workout_id}/")
+
+    def list_body_measurements(
+        self, start_date: date, end_date: date
+    ) -> list[dict[str, Any]]:
+        return self._request(
+            "GET",
+            "/api/body-measurements/",
+            params={
+                "start_date": start_date.isoformat(),
+                "end_date": end_date.isoformat(),
+            },
+        )
+
+    def create_body_measurement(
+        self, measurement: dict[str, Any]
+    ) -> dict[str, Any]:
+        return self._request("POST", "/api/body-measurements/", json=measurement)
+
+    def delete_body_measurement(self, measurement_id: int) -> None:
+        self._request("DELETE", f"/api/body-measurements/{measurement_id}/")
+
     def get_weekly_calorie_goal(self, week_start: date) -> dict[str, Any]:
         return self._request(
             "GET",
