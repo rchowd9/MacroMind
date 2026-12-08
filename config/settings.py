@@ -25,12 +25,34 @@ ROOT_URLCONF = "config.urls"
 TEMPLATES = []
 WSGI_APPLICATION = "config.wsgi.application"
 
-DATABASES = {
-    "default": {
-        "ENGINE": "django.db.backends.sqlite3",
-        "NAME": os.getenv("MACROMIND_DATABASE", str(BASE_DIR / "db.sqlite3")),
+DATABASE_URL = os.getenv("DATABASE_URL") or os.getenv("MACROMIND_DATABASE")
+
+if DATABASE_URL:
+    if DATABASE_URL.startswith(("postgres://", "postgresql://")):
+        import dj_database_url
+
+        DATABASES = {
+            "default": dj_database_url.parse(
+                DATABASE_URL,
+                conn_max_age=int(os.getenv("DATABASE_CONN_MAX_AGE", "600")),
+                ssl_require=os.getenv("DATABASE_SSL_REQUIRE", "false").lower()
+                in {"1", "true", "yes"},
+            )
+        }
+    else:
+        DATABASES = {
+            "default": {
+                "ENGINE": "django.db.backends.sqlite3",
+                "NAME": DATABASE_URL,
+            }
+        }
+else:
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.sqlite3",
+            "NAME": str(BASE_DIR / "db.sqlite3"),
+        }
     }
-}
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 MACROMIND_API_TOKEN = os.getenv("MACROMIND_API_TOKEN", "")

@@ -1,6 +1,6 @@
 # MacroMind
 
-MacroMind is a multi-profile calorie and macronutrient tracker. The Streamlit app is the user interface; Django provides a JSON API and stores profiles, foods, recipes, goals, and meal entries in SQLite. Profiles are selectable within one shared app and do not require individual sign-in.
+MacroMind is a multi-profile calorie and macronutrient tracker. The Streamlit app is the user interface; Django provides a JSON API and stores profiles, foods, recipes, goals, and meal entries in SQLite or PostgreSQL. Profiles are selectable within one shared app and do not require individual sign-in.
 
 Nutrition values are stored per 100 g and scaled by the logged serving size. The starter food library is for demonstration; verify values against the food labels you use.
 
@@ -57,7 +57,7 @@ The app is available at `http://localhost:8501`. For a different backend address
 - Build reusable meal templates from saved foods and apply them to a tracking date.
 - Log water intake and workouts, including duration and optional calorie estimates.
 - Save dated weight, waist, and body-fat measurements and view a 30-day weight trend.
-- Store profile-scoped nutrition and wellness records in Django's SQLite database.
+- Store profile-scoped nutrition and wellness records in Django's SQLite or PostgreSQL database.
 
 ## API
 
