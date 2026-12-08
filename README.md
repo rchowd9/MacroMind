@@ -99,4 +99,12 @@ MACROMIND_API_URL = "https://your-backend.example.com"
 MACROMIND_API_TOKEN = "your-long-random-token"
 ```
 
-For Django, configure `DJANGO_SECRET_KEY`, `DJANGO_DEBUG=false`, `DJANGO_ALLOWED_HOSTS`, `MACROMIND_API_TOKEN`, and a persistent `MACROMIND_DATABASE` path. Run `python manage.py migrate` as a release/startup step, then serve `config.wsgi:application` with a production WSGI server (for example `gunicorn config.wsgi:application`). Streamlit should use `streamlit run app.py`. Put the backend behind HTTPS and use a persistent database appropriate for the expected concurrency.
+For Django, configure `DJANGO_SECRET_KEY`, `DJANGO_DEBUG=false`, `DJANGO_ALLOWED_HOSTS`, `MACROMIND_API_TOKEN`, and either a PostgreSQL `DATABASE_URL` or a SQLite `MACROMIND_DATABASE` path. PostgreSQL is recommended for a shared deployment:
+
+```powershell
+$env:DATABASE_URL = "postgresql://USER:PASSWORD@HOST:5432/macromind"
+$env:DATABASE_SSL_REQUIRE = "true"
+$env:DATABASE_CONN_MAX_AGE = "600"
+```
+
+Run `python manage.py migrate` as a release/startup step, then serve `config.wsgi:application` with a production WSGI server (for example `gunicorn config.wsgi:application`). Streamlit should use `streamlit run app.py`. Put the backend behind HTTPS and use a persistent database appropriate for the expected concurrency.
