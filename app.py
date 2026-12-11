@@ -19,6 +19,51 @@ def setting(name: str, default: str = "") -> str:
 
 
 st.set_page_config(page_title="MacroMind", page_icon="🥗", layout="wide")
+st.markdown(
+    """
+    <style>
+    [data-testid="stTabs"] [role="tablist"] {
+        overflow-x: auto;
+        flex-wrap: nowrap;
+    }
+
+    [data-testid="stTabs"] [role="tab"] {
+        flex: 1 0 auto;
+        min-width: max-content;
+    }
+
+    @media (max-width: 640px) {
+        [data-testid="stAppViewContainer"] .main .block-container {
+            max-width: 100%;
+            padding: 1rem 0.75rem 3rem;
+        }
+
+        [data-testid="stHorizontalBlock"] {
+            flex-wrap: wrap;
+        }
+
+        [data-testid="stHorizontalBlock"] [data-testid="column"] {
+            width: 100% !important;
+            flex: 1 1 100% !important;
+            min-width: 100% !important;
+        }
+
+        [data-testid="stButton"] button,
+        [data-testid="stFormSubmitButton"] button {
+            width: 100%;
+        }
+
+        [data-testid="stNumberInput"] input,
+        [data-testid="stTextInput"] input,
+        [data-testid="stTextArea"] textarea,
+        [data-testid="stSelectbox"] div {
+            min-width: 0;
+        }
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
 st.title("MacroMind")
 st.caption("Track nutrition, activity, hydration, and health progress in one place.")
 
@@ -687,28 +732,27 @@ with recipes_tab:
         st.divider()
         for recipe in recipes:
             with st.container(border=True):
-                recipe_col, servings_col, log_col, delete_col = st.columns(
-                    [3, 1, 1, 1]
-                )
-                recipe_col.markdown(f"**{recipe['name']}**")
-                recipe_col.caption(
+                st.markdown(f"**{recipe['name']}**")
+                st.caption(
                     f"{len(recipe['ingredients'])} ingredients · "
                     f"{recipe['servings']} servings per recipe"
                 )
-                recipe_col.caption(
+                st.caption(
                     f"Per serving: {recipe['per_serving']['calories']:.0f} kcal · "
                     f"P {recipe['per_serving']['protein']:.1f} g · "
                     f"C {recipe['per_serving']['carbs']:.1f} g · "
                     f"F {recipe['per_serving']['fats']:.1f} g"
                 )
-                recipe_col.caption(
+                st.caption(
                     ", ".join(
                         f"{item['food']['name']} {item['quantity_grams']:g} g"
                         for item in recipe["ingredients"]
                     )
                 )
                 if recipe["instructions"]:
-                    recipe_col.caption(recipe["instructions"])
+                    st.caption(recipe["instructions"])
+
+                servings_col, log_col, delete_col = st.columns([2, 1, 1])
                 servings_to_log = servings_col.number_input(
                     "Servings to log",
                     min_value=0.01,
